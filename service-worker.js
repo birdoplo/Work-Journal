@@ -2,7 +2,7 @@
 // IndexedDB, де зберігається журнал, цей файл не торкається.
 
 const CACHE_PREFIX = 'work-journal-';
-const CACHE_NAME = `${CACHE_PREFIX}1.0.19`;
+const CACHE_NAME = `${CACHE_PREFIX}1.0.20`;
 const PRECACHE = [
   './',
   './index.html',
@@ -75,9 +75,9 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => {
-        const cached = await caches.match('./index.html');
-        return cached || caches.match('./');
+      caches.match('./index.html').then((cached) => {
+        if (cached) return cached;
+        return caches.match('./').then((rootCached) => rootCached || fetch(request));
       })
     );
     return;

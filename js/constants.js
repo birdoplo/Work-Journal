@@ -2,7 +2,7 @@
 // Внутрішні ключі полів не змінюються, навіть якщо користувач перейменує
 // заголовки стовпчиків у налаштуваннях.
 
-export const APP_VERSION = '1.0.19';
+export const APP_VERSION = '1.0.20';
 export const DB_NAME = 'work-journal';
 export const DB_VERSION = 1;
 
