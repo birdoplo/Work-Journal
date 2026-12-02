@@ -357,10 +357,69 @@ export async function readEverything() {
 // Повна заміна бази в одній транзакції. Якщо будь-який крок не вдасться,
 // IndexedDB скасує всю транзакцію, і старі дані залишаться недоторканими.
 export async function replaceEverything(data) {
+  return replaceStores(ALL_STORES, data);
+}
+
+// Повне очищення всіх сховищ бази в одній транзакції.
+export async function clearDatabase() {
+  return replaceStores(ALL_STORES, {});
+}
+
+export function closeDatabase() {
+  if (db) {
+    db.onversionchange = null;
+    db.close();
+    db = null;
+  }
+  opening = null;
+}
+
+// Повне видалення бази IndexedDB для поточної адреси.
+export async function deleteDatabaseCompletely() {
+  if (!isIndexedDBSupported()) return;
+  closeDatabase();
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(DB_NAME);
+    let settled = false;
+    let blockedTimer = null;
+
+    const finish = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      if (blockedTimer) clearTimeout(blockedTimer);
+      fn(arg);
+    };
+
+    request.onsuccess = () => finish(resolve);
+    request.onerror = () =>
+      finish(reject, new DatabaseError(describeError(request.error, 'Не вдалося видалити локальну базу.'), request.error));
+    request.onblocked = () => {
+      if (blockedTimer) return;
+      blockedTimer = setTimeout(async () => {
+        try {
+          await openDatabase();
+        } catch {
+          // Ігноруємо помилку повторного відкриття.
+        }
+        finish(
+          reject,
+          new DatabaseError(
+            'Видалення заблоковане іншою відкритою вкладкою. Закрийте інші вкладки з цією адресою та спробуйте ще раз.'
+          )
+        );
+      }, 2500);
+    };
+  });
+}
+
+// Заміна лише вибраних сховищ в одній транзакції. Невибрані сховища залишаються без змін.
+export async function replaceStores(storeNames, data) {
   const database = requireDb();
+  const targets = [...new Set(storeNames)].filter((name) => ALL_STORES.includes(name));
+  if (!targets.length) return;
   try {
-    const tx = database.transaction(ALL_STORES, 'readwrite');
-    for (const storeName of ALL_STORES) {
+    const tx = database.transaction(targets, 'readwrite');
+    for (const storeName of targets) {
       const store = tx.objectStore(storeName);
       store.clear();
       const rows = Array.isArray(data[storeName]) ? data[storeName] : [];

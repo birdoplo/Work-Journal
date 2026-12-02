@@ -169,6 +169,7 @@ export function createCombobox(options = {}) {
     value = null,
     placeholder = 'Почніть вводити для пошуку…',
     emptyText = 'Не вибрано',
+    emptyListText = 'Нічого не знайдено',
     allowClear = true,
     onChange = () => {},
     id = `combo-${uid()}`,
@@ -245,24 +246,29 @@ export function createCombobox(options = {}) {
       `);
     });
     if (!filtered.length) {
-      rows.push('<div class="combo-empty">Нічого не знайдено</div>');
+      const emptyMessage = needle ? 'Нічого не знайдено' : emptyListText;
+      rows.push(`<div class="combo-empty">${escapeHtml(emptyMessage)}</div>`);
     }
     list.innerHTML = rows.join('');
   }
 
-  function openList() {
+  let focusFromPointer = false;
+
+  function openList({ fromInput = false } = {}) {
     if (isOpen) return;
     isOpen = true;
-    query = '';
+    query = fromInput ? input.value : '';
     activeIndex = Math.max(0, currentItems.findIndex((item) => item.id === selectedId));
     renderList();
     list.hidden = false;
     root.classList.add('is-open');
     input.setAttribute('aria-expanded', 'true');
-    if (selectedId) {
-      input.select();
-    } else {
-      input.value = '';
+    if (!fromInput) {
+      if (selectedId || selectedLabel) {
+        input.select();
+      } else {
+        input.value = '';
+      }
     }
     positionList();
   }
@@ -285,8 +291,8 @@ export function createCombobox(options = {}) {
     selectedId = itemId || null;
     const item = findItem(selectedId);
     selectedLabel = item ? item.label : '';
-    refreshInput();
     closeList(false);
+    refreshInput();
     onChange(item || null);
   }
 
@@ -298,17 +304,31 @@ export function createCombobox(options = {}) {
     list.querySelector('.combo-option.is-active')?.scrollIntoView({ block: 'nearest' });
   }
 
-  input.addEventListener('focus', openList);
+  input.addEventListener('mousedown', () => {
+    focusFromPointer = document.activeElement !== input && !isOpen;
+  });
+  input.addEventListener('focus', () => openList());
   input.addEventListener('click', () => {
-    if (!isOpen) openList();
+    if (!isOpen) {
+      openList();
+    } else if (
+      focusFromPointer &&
+      (selectedId || selectedLabel) &&
+      input.selectionStart === input.selectionEnd
+    ) {
+      input.select();
+    }
+    focusFromPointer = false;
   });
   input.addEventListener('input', () => {
-    if (!isOpen) openList();
+    focusFromPointer = false;
+    if (!isOpen) openList({ fromInput: true });
     query = input.value;
     activeIndex = 0;
     renderList();
   });
   input.addEventListener('keydown', (event) => {
+    focusFromPointer = false;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       if (!isOpen) openList();
@@ -333,6 +353,7 @@ export function createCombobox(options = {}) {
     }
   });
   input.addEventListener('blur', () => {
+    focusFromPointer = false;
     setTimeout(() => {
       if (!root.contains(document.activeElement)) closeList();
     }, 80);
@@ -391,6 +412,7 @@ export function createCombobox(options = {}) {
     selectedId = itemId || null;
     const item = findItem(selectedId);
     selectedLabel = item ? item.label : options.label || '';
+    closeList(false);
     refreshInput();
     if (!options.silent) onChange(item || null);
   }

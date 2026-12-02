@@ -38,7 +38,6 @@ import {
 
 let lastHash = '#/new';
 let currentRoute = null;
-let storageInfo = { persisted: false, persistSupported: false, usage: null, quota: null };
 let deferredInstallPrompt = null;
 let updateRequested = false;
 let updateWorker = null;
@@ -76,46 +75,39 @@ function navHtml(active) {
   `;
 }
 
-function sidebarPanelHtml() {
-  const lastBackup = state.meta.lastBackupAt;
-  const backupDate = lastBackup ? displayDate(String(lastBackup).slice(0, 10)) : '';
-  const days = daysSince(lastBackup);
-  const backupTone = !lastBackup || (days !== null && days >= BACKUP_REMINDER_DAYS) ? 'is-warn' : '';
-  return `
-    <a class="sidebar-panel" href="#/backup" title="Перейти до резервного копіювання">
-      <div class="sidebar-stat"><span>Записів</span><strong>${formatNumber(state.entries.length)}</strong></div>
-      <div class="sidebar-stat"><span>Остання копія</span><strong class="${backupTone}">${backupDate || 'немає'}</strong></div>
-      <span class="sidebar-panel-link">Керувати копіями →</span>
-    </a>
-  `;
-}
-
-function storageChipHtml() {
-  const persisted = storageInfo.persisted;
-  const label = persisted
-    ? 'Постійне сховище'
-    : storageInfo.persistSupported
-      ? 'Сховище без захисту'
-      : 'Локальне сховище';
-  return `
-    <span class="dot" aria-hidden="true"></span>
-    <span>${escapeHtml(label)}</span>
-  `;
-}
-
 function refreshSidebar() {
   const nav = document.getElementById('side-nav');
   if (nav) nav.innerHTML = navHtml(currentRoute?.nav || 'new');
-  const panel = document.getElementById('sidebar-panel');
-  if (panel) panel.innerHTML = sidebarPanelHtml();
-  const chip = document.getElementById('storage-chip');
-  if (chip) chip.innerHTML = storageChipHtml();
+}
+
+const SIDEBAR_STORAGE_KEY = 'workjournal:sidebar-collapsed';
+
+function readSidebarCollapsed() {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveSidebarCollapsed(collapsed) {
+  try {
+    if (collapsed) localStorage.setItem(SIDEBAR_STORAGE_KEY, '1');
+    else localStorage.removeItem(SIDEBAR_STORAGE_KEY);
+  } catch {
+    // Ігноруємо помилки доступу до localStorage.
+  }
+}
+
+function isMobileViewport() {
+  return window.matchMedia?.('(max-width: 980px)')?.matches ?? false;
 }
 
 function buildShell() {
   const app = document.getElementById('app');
+  const collapsed = readSidebarCollapsed();
   app.innerHTML = `
-    <div class="app-shell">
+    <div class="app-shell${collapsed ? ' is-sidebar-collapsed' : ''}" id="app-shell">
       <aside class="sidebar" id="sidebar" aria-label="Бічна навігація">
         <div class="sidebar-head">
           <a class="brand" href="#/new" aria-label="Work Journal — новий запис">
@@ -125,20 +117,18 @@ function buildShell() {
               <small>Журнал ремонтів</small>
             </span>
           </a>
-          <button type="button" class="icon-button sidebar-close" id="sidebar-close" aria-label="Закрити меню">×</button>
+          <button type="button" class="icon-button sidebar-close" id="sidebar-close" title="Приховати меню" aria-label="Закрити меню">×</button>
         </div>
         <nav class="side-nav" id="side-nav" aria-label="Основна навігація"></nav>
         <div class="sidebar-spacer"></div>
-        <div id="sidebar-panel"></div>
         <div class="sidebar-foot">
-          <a class="storage-chip" id="storage-chip" href="#/settings/storage" title="Стан локального сховища"></a>
           <span class="version">v${escapeHtml(APP_VERSION)}</span>
         </div>
       </aside>
 
       <div class="workspace">
         <header class="topbar">
-          <button type="button" class="icon-button menu-toggle" id="menu-toggle" aria-label="Відкрити меню" aria-controls="sidebar" aria-expanded="false">
+          <button type="button" class="icon-button menu-toggle" id="menu-toggle" title="Відкрити меню" aria-label="Відкрити меню" aria-controls="sidebar" aria-expanded="${!isMobileViewport() && !collapsed ? 'true' : 'false'}">
             ${icon('list')}
           </button>
           <div class="topbar-context">
@@ -171,31 +161,51 @@ function buildShell() {
 }
 
 function setupShellEvents() {
+  const shell = document.getElementById('app-shell');
   const sidebar = document.getElementById('sidebar');
   const scrim = document.getElementById('scrim');
   const menuToggle = document.getElementById('menu-toggle');
   const closeButton = document.getElementById('sidebar-close');
 
+  const syncAriaExpanded = () => {
+    const expanded = isMobileViewport()
+      ? sidebar.classList.contains('is-open')
+      : !shell.classList.contains('is-sidebar-collapsed');
+    menuToggle?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  };
+
   const openMenu = () => {
-    sidebar.classList.add('is-open');
-    scrim.hidden = false;
-    menuToggle?.setAttribute('aria-expanded', 'true');
+    if (isMobileViewport()) {
+      sidebar.classList.add('is-open');
+      scrim.hidden = false;
+    } else {
+      shell.classList.remove('is-sidebar-collapsed');
+      saveSidebarCollapsed(false);
+    }
+    syncAriaExpanded();
   };
   const closeMenu = () => {
-    sidebar.classList.remove('is-open');
-    scrim.hidden = true;
-    menuToggle?.setAttribute('aria-expanded', 'false');
+    if (isMobileViewport()) {
+      closeMobileMenu();
+    } else {
+      shell.classList.add('is-sidebar-collapsed');
+      saveSidebarCollapsed(true);
+    }
+    syncAriaExpanded();
   };
 
   menuToggle?.addEventListener('click', openMenu);
   closeButton?.addEventListener('click', closeMenu);
   scrim?.addEventListener('click', closeMenu);
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && sidebar.classList.contains('is-open')) closeMenu();
+    if (event.key === 'Escape' && isMobileViewport() && sidebar.classList.contains('is-open')) {
+      closeMobileMenu();
+    }
   });
   document.addEventListener('click', (event) => {
-    if (event.target.closest('a[href^="#"]')) closeMenu();
+    if (isMobileViewport() && event.target.closest('a[href^="#"]')) closeMobileMenu();
   });
+  window.addEventListener('resize', syncAriaExpanded);
   window.addEventListener('workjournal:data-changed', () => {
     refreshSidebar();
     renderBanners();
@@ -204,17 +214,15 @@ function setupShellEvents() {
     refreshSidebar();
     renderBanners();
   });
-  window.addEventListener('workjournal:storage-changed', async () => {
-    storageInfo = await getStorageStatus();
-    refreshSidebar();
-  });
 }
 
 function closeMobileMenu() {
   document.getElementById('sidebar')?.classList.remove('is-open');
   const scrim = document.getElementById('scrim');
   if (scrim) scrim.hidden = true;
-  document.getElementById('menu-toggle')?.setAttribute('aria-expanded', 'false');
+  if (isMobileViewport()) {
+    document.getElementById('menu-toggle')?.setAttribute('aria-expanded', 'false');
+  }
 }
 
 function parseRoute() {
@@ -232,7 +240,12 @@ function parseRoute() {
   const name = parts[0] || 'new';
 
   if (name === 'settings') {
-    return { name: 'settings', section: parts[1] || 'columns', nav: 'settings' };
+    return {
+      name: 'settings',
+      section: parts[1] || 'columns',
+      sub: parts[2] || '',
+      nav: 'settings'
+    };
   }
   if (name === 'edit' || name === 'copy') {
     return { name, id: parts[1] || '', nav: 'journal' };
@@ -339,7 +352,7 @@ function route() {
     } else if (routeInfo.name === 'backup') {
       renderBackup(main);
     } else if (routeInfo.name === 'settings') {
-      renderSettings(main, routeInfo.section);
+      renderSettings(main, routeInfo.section, routeInfo.sub);
     } else if (routeInfo.name === 'edit' || routeInfo.name === 'copy') {
       const entry = state.entries.find((row) => row.id === routeInfo.id);
       if (!entry) {
@@ -563,14 +576,12 @@ async function boot() {
     await openDatabase();
     await ensureDefaults();
     await loadState();
-    storageInfo = await getStorageStatus();
 
     if (!state.meta[META_KEYS.persistRequested]) {
       try {
         await requestPersistentStorage();
         await setMetaValue(META_KEYS.persistRequested, true);
         state.meta[META_KEYS.persistRequested] = true;
-        storageInfo = await getStorageStatus();
       } catch (error) {
         console.warn('Work Journal: запит постійного сховища не вдався.', error);
       }

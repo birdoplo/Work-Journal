@@ -12,6 +12,7 @@ import {
   activeItems,
   defaultItem,
   findEquipment,
+  inventoriesFor,
   responsibleName,
   templatesFor,
   loadState
@@ -192,7 +193,7 @@ function setNumberBadge() {
   const dateElement = document.getElementById('entry-number-date');
   if (!numberElement || !dateElement) return;
   const number = entryNumberForDraft();
-  numberElement.textContent = number ? String(number) : '—';
+  numberElement.textContent = number ? `№${number}` : '—';
   dateElement.textContent = isValidISODate(draft.repairDate)
     ? `за ${displayDate(draft.repairDate)}`
     : 'вкажіть дату ремонту';
@@ -233,7 +234,19 @@ function refreshCustomSaveButton(key) {
   const config = key === 'equipment' ? null : SINGLE_FIELDS[key];
   const inputId = key === 'equipment' ? 'equipment-custom' : config.customId;
   const input = document.getElementById(inputId);
-  button.disabled = !input || !singleLine(input.value);
+  const needsEquipment = key === 'inventories' && !draft.equipmentId;
+  button.disabled = needsEquipment || !input || !singleLine(input.value);
+}
+
+function inventorySaveHintText() {
+  if (!draft.equipmentId) return 'Спочатку виберіть обладнання з довідника.';
+  const equipmentName = draft.equipmentName || findEquipment(draft.equipmentId)?.name || '';
+  return `Номер буде прив’язаний до обладнання «${equipmentName}».`;
+}
+
+function refreshInventorySaveHint() {
+  const hint = document.getElementById('inventory-save-hint');
+  if (hint) hint.textContent = inventorySaveHintText();
 }
 
 function refreshTemplateSaveButton(kind) {
@@ -327,7 +340,7 @@ function renderTemplateGroups() {
       <div class="template-block" data-template-block="${kind}">
         <div class="template-head">
           <h3>${escapeHtml(config.title)}</h3>
-          <a class="link-small" href="#/settings/templates">Керувати шаблонами</a>
+          <a class="link-small" href="#/settings/templates/${kind}">Керувати шаблонами</a>
         </div>
         ${message}
         ${options.length ? `<div class="check-grid">${checkboxHtml}</div>` : ''}
@@ -403,14 +416,19 @@ function mountEquipmentCombo() {
       const custom = document.getElementById('equipment-custom');
       if (custom) custom.value = '';
       if (changed) {
-        // Шаблони прив'язані до обладнання, тому вибір попереднього
-        // обладнання не переноситься на нове.
+        // Інвентарні номери та шаблони прив'язані до обладнання, тому вибір
+        // попереднього обладнання не переноситься на нове.
+        draft.inventory = '';
         draft.faults = [];
         draft.works = [];
         draft.materials = [];
         draft.notes = [];
       }
       refreshCustomSaveButton('equipment');
+      if (changed) {
+        mountDictionaryCombo('inventories');
+        refreshInventorySaveHint();
+      }
       renderTemplateGroups();
     }
   });
@@ -419,13 +437,18 @@ function mountEquipmentCombo() {
 }
 
 function dictionaryOptions(stateKey) {
-  const field = stateKey === 'inventories' ? 'value' : 'name';
-  const options = activeItems(stateKey).map((item) => ({
+  if (stateKey === 'inventories') {
+    return inventoriesFor(draft.equipmentId, false).map((item) => ({
+      id: item.id,
+      label: singleLine(item.value || item.name),
+      archived: false
+    }));
+  }
+  return activeItems(stateKey).map((item) => ({
     id: item.id,
-    label: singleLine(item[field] || item.name),
+    label: singleLine(item.name),
     archived: false
   }));
-  return options;
 }
 
 function mountDictionaryCombo(stateKey) {
@@ -441,14 +464,22 @@ function mountDictionaryCombo(stateKey) {
     options.push({ id: syntheticId, label: text, archived: true, hint: 'у записі' });
     value = syntheticId;
   }
+  const isInventory = stateKey === 'inventories';
+  const placeholder = isInventory && !draft.equipmentId ? 'Спочатку виберіть обладнання…' : config.placeholder;
+  const emptyListText = isInventory
+    ? draft.equipmentId
+      ? 'Для цього обладнання ще немає інвентарних номерів'
+      : 'Спочатку виберіть обладнання з довідника'
+    : 'Нічого не знайдено';
   const combo = createCombobox({
     items: options,
     value,
     valueLabel: text,
     id: config.inputId,
     ariaLabel: config.label,
-    placeholder: config.placeholder,
+    placeholder,
     emptyText: 'Не вибрано',
+    emptyListText,
     allowClear: true,
     onChange: (item) => {
       markDirty();
@@ -516,6 +547,12 @@ function singleDictionaryFieldHtml(stateKey) {
         <button type="button" class="btn btn-ghost btn-small" data-save-custom="${stateKey}">
           ${icon('plus')} ${escapeHtml(config.saveLabel)}
         </button>
+        ${
+          stateKey === 'inventories'
+            ? `<span class="field-hint" id="inventory-save-hint">${escapeHtml(inventorySaveHintText())}</span>
+               <a class="link-small" href="#/settings/templates/inventory">Керувати номерами</a>`
+            : ''
+        }
       </div>
     </div>
   `;
@@ -570,7 +607,7 @@ export function renderEntryForm(container, options = {}) {
           }</p>
         </div>
         <div class="entry-number" aria-live="polite">
-          <span class="entry-number-label">Запис</span>
+          <span class="entry-number-label">${editing ? 'Номер запису' : 'Порядковий номер'}</span>
           <span class="entry-number-value" id="entry-number-value">—</span>
           <span class="entry-number-date" id="entry-number-date">вкажіть дату ремонту</span>
         </div>
@@ -900,6 +937,7 @@ async function saveTemplateToDictionary(kind, button) {
 
 async function saveSingleToDictionary(key, button) {
   const isEquipment = key === 'equipment';
+  const stateKey = key;
   const config = isEquipment ? null : SINGLE_FIELDS[key];
   const inputId = isEquipment ? 'equipment-custom' : config.customId;
   const input = document.getElementById(inputId);
@@ -908,18 +946,23 @@ async function saveSingleToDictionary(key, button) {
     toast('Введіть власне значення.', 'warning');
     return;
   }
+  if (stateKey === 'inventories' && !draft.equipmentId) {
+    toast('Спочатку виберіть обладнання з довідника.', 'warning');
+    return;
+  }
   setBusy(button, true, 'Збереження…');
   try {
-    const stateKey = key;
     const field = stateKey === 'inventories' ? 'value' : 'name';
-    const existing = state[stateKey].find(
-      (item) => singleLine(item[field] || item.name).toLocaleLowerCase('uk') === text.toLocaleLowerCase('uk')
-    );
+    const existing = state[stateKey].find((item) => {
+      if (stateKey === 'inventories' && item.equipmentId !== draft.equipmentId) return false;
+      return singleLine(item[field] || item.name).toLocaleLowerCase('uk') === text.toLocaleLowerCase('uk');
+    });
     let item = existing;
     const now = new Date().toISOString();
     if (!item) {
       item = {
         id: uid(),
+        ...(stateKey === 'inventories' ? { equipmentId: draft.equipmentId } : {}),
         [field]: text,
         name: text,
         archived: false,
@@ -929,7 +972,12 @@ async function saveSingleToDictionary(key, button) {
       };
       await putRecord(isEquipment ? STORES.equipment : storeForStateKey(stateKey), item);
       state[stateKey].push(item);
-      toast('Значення додано до довідника.', 'success');
+      toast(
+        stateKey === 'inventories'
+          ? 'Інвентарний номер додано для вибраного обладнання.'
+          : 'Значення додано до довідника.',
+        'success'
+      );
     } else if (item.archived) {
       item = { ...item, archived: false, updatedAt: now };
       await putRecord(isEquipment ? STORES.equipment : storeForStateKey(stateKey), item);
@@ -945,12 +993,17 @@ async function saveSingleToDictionary(key, button) {
       draft.equipmentCustom = '';
       if (input) input.value = '';
       if (changed) {
+        draft.inventory = '';
         draft.faults = [];
         draft.works = [];
         draft.materials = [];
         draft.notes = [];
       }
       mountEquipmentCombo();
+      if (changed) {
+        mountDictionaryCombo('inventories');
+        refreshInventorySaveHint();
+      }
       renderTemplateGroups();
     } else {
       draft[config.draftKey] = item[field] || item.name;

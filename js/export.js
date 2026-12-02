@@ -21,7 +21,7 @@ import { alertDialog, icon, setBusy, toast } from './ui.js';
 
 let exportDate = todayISO();
 let exportAllDates = false;
-let includeHeaders = true;
+let includeHeaders = false;
 
 function selectedEntries() {
   const entries = state.entries.filter((entry) => {

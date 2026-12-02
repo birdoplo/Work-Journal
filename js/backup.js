@@ -5,13 +5,16 @@ import {
   APP_VERSION,
   BACKUP_FORMAT,
   BACKUP_REMINDER_DAYS,
+  DB_NAME,
   DB_VERSION,
   META_KEYS,
   STORES
 } from './constants.js';
 import {
+  clearDatabase,
+  deleteDatabaseCompletely,
   readEverything,
-  replaceEverything,
+  replaceStores,
   setMetaValue,
   ensureDefaults
 } from './db.js';
@@ -20,6 +23,7 @@ import {
   daysSince,
   displayDate,
   downloadText,
+  escapeAttr,
   escapeHtml,
   formatBytes,
   formatDateTime,
@@ -29,17 +33,91 @@ import {
   singleLine,
   todayISO
 } from './util.js';
-import { confirmDialog, icon, setBusy, toast } from './ui.js';
+import { confirmDialog, icon, openDialog, setBusy, toast } from './ui.js';
+
+const BACKUP_SECTIONS = [
+  {
+    key: 'entries',
+    label: 'Записи журналу',
+    stores: [STORES.entries],
+    countText: (count) => `${formatNumber(count)} ${pluralize(count, 'запис', 'записи', 'записів')}`
+  },
+  {
+    key: 'equipment',
+    label: 'Обладнання',
+    stores: [STORES.equipment],
+    countText: (count) => `${formatNumber(count)} ${pluralize(count, 'одиниця', 'одиниці', 'одиниць')}`
+  },
+  {
+    key: 'inventories',
+    label: 'Інвентарні номери',
+    stores: [STORES.inventories],
+    countText: (count) => `${formatNumber(count)} ${pluralize(count, 'номер', 'номери', 'номерів')}`
+  },
+  {
+    key: 'templates',
+    label: 'Шаблони',
+    hint: 'несправності, роботи, матеріали, примітки',
+    stores: [
+      STORES.faultTemplates,
+      STORES.workTemplates,
+      STORES.materialTemplates,
+      STORES.noteTemplates
+    ],
+    countText: (count) => `${formatNumber(count)} ${pluralize(count, 'шаблон', 'шаблони', 'шаблонів')}`
+  },
+  {
+    key: 'locations',
+    label: 'Локації',
+    stores: [STORES.locations],
+    countText: (count) => `${formatNumber(count)} ${pluralize(count, 'локація', 'локації', 'локацій')}`
+  },
+  {
+    key: 'serviceTypes',
+    label: 'Види обслуговування',
+    stores: [STORES.serviceTypes],
+    countText: (count) => `${formatNumber(count)} ${pluralize(count, 'вид', 'види', 'видів')}`
+  },
+  {
+    key: 'settings',
+    label: 'Налаштування',
+    hint: 'стовпчики, відповідальний',
+    stores: [STORES.settings],
+    countText: (count) => (count > 0 ? 'збережено' : 'стандартні')
+  }
+];
 
 let pendingRestore = null;
+let backupSelection = new Set(BACKUP_SECTIONS.map((section) => section.key));
+let restoreSelection = new Set();
 
-function templateCount(data) {
-  return (
-    (data.faultTemplates?.length || 0) +
-    (data.workTemplates?.length || 0) +
-    (data.materialTemplates?.length || 0) +
-    (data.noteTemplates?.length || 0)
-  );
+function sectionRowCount(data, section) {
+  return section.stores.reduce((sum, storeName) => sum + (data[storeName]?.length || 0), 0);
+}
+
+function stateSectionCount(section) {
+  if (section.key === 'entries') return state.entries.length;
+  if (section.key === 'equipment') return state.equipment.length;
+  if (section.key === 'inventories') return state.inventories.length;
+  if (section.key === 'templates') {
+    return (
+      state.templates.fault.length +
+      state.templates.work.length +
+      state.templates.material.length +
+      state.templates.note.length
+    );
+  }
+  if (section.key === 'locations') return state.locations.length;
+  if (section.key === 'serviceTypes') return state.serviceTypes.length;
+  if (section.key === 'settings') return Object.keys(state.settings).length;
+  return 0;
+}
+
+function isSectionInBackup(raw, section) {
+  if (Array.isArray(raw.includedSections)) {
+    return raw.includedSections.includes(section.key);
+  }
+  return section.stores.some((storeName) => Array.isArray(raw.data[storeName]));
 }
 
 function backupStatus() {
@@ -74,13 +152,36 @@ function backupStatus() {
 }
 
 async function createBackup(options = {}) {
-  const data = await readEverything();
+  const full = options.full !== false && !options.sections;
+  const selectedKeys = full
+    ? BACKUP_SECTIONS.map((section) => section.key)
+    : BACKUP_SECTIONS.filter((section) => options.sections.has(section.key)).map((section) => section.key);
+
+  if (!selectedKeys.length) {
+    throw new Error('Оберіть хоча б один розділ для резервної копії.');
+  }
+
+  const allData = await readEverything();
+  const data = {};
+  if (full) {
+    Object.assign(data, allData);
+  } else {
+    for (const section of BACKUP_SECTIONS) {
+      if (!selectedKeys.includes(section.key)) continue;
+      for (const storeName of section.stores) {
+        data[storeName] = allData[storeName] || [];
+      }
+    }
+    data[STORES.meta] = allData[STORES.meta] || [];
+  }
+
   const backup = {
     app: 'Work Journal',
     format: BACKUP_FORMAT,
     schemaVersion: DB_VERSION,
     appVersion: APP_VERSION,
     exportedAt: new Date().toISOString(),
+    includedSections: selectedKeys,
     data
   };
   const fileName = `WorkJournal_Backup_${todayISO()}.json`;
@@ -129,6 +230,9 @@ function validateBackup(raw) {
   }
   if (!raw.data || typeof raw.data !== 'object' || Array.isArray(raw.data)) {
     throw new Error('У файлі відсутній блок даних.');
+  }
+  if (raw.includedSections != null && !Array.isArray(raw.includedSections)) {
+    throw new Error('Пошкоджено список розділів у резервній копії.');
   }
   for (const storeName of ALL_STORES) {
     if (raw.data[storeName] != null && !Array.isArray(raw.data[storeName])) {
@@ -191,20 +295,55 @@ function validateBackup(raw) {
     }
   }
 
+  const availableSections = new Set(
+    BACKUP_SECTIONS.filter((section) => isSectionInBackup(raw, section)).map((section) => section.key)
+  );
+  const sectionCounts = Object.fromEntries(
+    BACKUP_SECTIONS.map((section) => [section.key, sectionRowCount(raw.data, section)])
+  );
+
   return {
     schemaVersion,
     appVersion: raw.appVersion || '—',
     exportedAt: raw.exportedAt || '',
     data: raw.data,
-    counts: {
-      entries: entries.length,
-      equipment: (raw.data.equipment || []).length,
-      inventories: (raw.data.inventories || []).length,
-      locations: (raw.data.locations || []).length,
-      serviceTypes: (raw.data.serviceTypes || []).length,
-      templates: templateCount(raw.data)
-    }
+    availableSections,
+    sectionCounts
   };
+}
+
+function renderSectionCheckboxList(sections, selectedSet, options = {}) {
+  const { scope, counts, available = null } = options;
+  return sections
+    .map((section) => {
+      const isAvailable = !available || available.has(section.key);
+      const checked = isAvailable && selectedSet.has(section.key);
+      const count = counts[section.key] ?? 0;
+      const meta = isAvailable ? section.countText(count) : 'немає у файлі';
+      return `
+        <label class="check-option backup-check-option${checked ? ' is-checked' : ''}${isAvailable ? '' : ' is-disabled'}">
+          <input type="checkbox" data-${scope}-section="${escapeAttr(section.key)}"
+            ${checked ? 'checked' : ''} ${isAvailable ? '' : 'disabled'}>
+          <span class="check-box" aria-hidden="true"></span>
+          <span class="check-text backup-check-copy">
+            <strong>${escapeHtml(section.label)}</strong>
+            ${section.hint ? `<small>${escapeHtml(section.hint)}</small>` : ''}
+          </span>
+          <span class="backup-check-meta">${escapeHtml(meta)}</span>
+        </label>
+      `;
+    })
+    .join('');
+}
+
+function updateRestoreControls(availableCount) {
+  const button = document.getElementById('restore-confirm');
+  if (button) button.disabled = restoreSelection.size === 0;
+  const toggle = document.getElementById('restore-toggle-all');
+  if (toggle) {
+    const allSelected = availableCount > 0 && restoreSelection.size === availableCount;
+    toggle.textContent = allSelected ? 'Зняти все' : 'Обрати все';
+  }
 }
 
 function renderRestorePreview(container) {
@@ -215,6 +354,8 @@ function renderRestorePreview(container) {
     return;
   }
   const { file, parsed } = pendingRestore;
+  const availableCount = parsed.availableSections.size;
+  const allSelected = availableCount > 0 && restoreSelection.size === availableCount;
   preview.innerHTML = `
     <div class="restore-preview-card">
       <div class="restore-file">
@@ -224,26 +365,56 @@ function renderRestorePreview(container) {
           <div class="field-hint">${formatBytes(file.size)} · копія від ${escapeHtml(formatDateTime(parsed.exportedAt) || 'дата не вказана')} · схема ${parsed.schemaVersion} · програма ${escapeHtml(parsed.appVersion)}</div>
         </div>
       </div>
-      <div class="restore-counts">
-        <div><strong>${formatNumber(parsed.counts.entries)}</strong><span>записів</span></div>
-        <div><strong>${formatNumber(parsed.counts.equipment)}</strong><span>обладнання</span></div>
-        <div><strong>${formatNumber(parsed.counts.locations)}</strong><span>локацій</span></div>
-        <div><strong>${formatNumber(parsed.counts.serviceTypes)}</strong><span>видів робіт</span></div>
-        <div><strong>${formatNumber(parsed.counts.templates)}</strong><span>шаблонів</span></div>
+
+      <div class="backup-select-head">
+        <span>Оберіть, що відновити з файлу</span>
+        <button type="button" class="btn btn-ghost btn-small" id="restore-toggle-all" ${availableCount ? '' : 'disabled'}>
+          ${allSelected ? 'Зняти все' : 'Обрати все'}
+        </button>
       </div>
+      <div class="backup-check-grid" id="restore-section-list">
+        ${renderSectionCheckboxList(BACKUP_SECTIONS, restoreSelection, {
+          scope: 'restore',
+          counts: parsed.sectionCounts,
+          available: parsed.availableSections
+        })}
+      </div>
+
       <div class="alert alert-warning">
         ${icon('alert')}
-        <div>Усі поточні записи, довідники та налаштування буде <strong>замінено</strong> вмістом цього файлу. Перед заміною програма автоматично завантажить резервну копію поточних даних.</div>
+        <div>Вибрані розділи будуть <strong>замінені</strong> даними з цього файлу, а необрані залишаться без змін. Перед заміною програма автоматично завантажить повну резервну копію поточних даних.</div>
       </div>
       <div class="restore-actions">
-        <button type="button" class="btn btn-danger" id="restore-confirm">Відновити дані</button>
+        <button type="button" class="btn btn-danger" id="restore-confirm" ${restoreSelection.size ? '' : 'disabled'}>Відновити вибране</button>
         <button type="button" class="btn btn-secondary" id="restore-cancel">Скасувати</button>
       </div>
     </div>
   `;
 
+  preview.querySelectorAll('[data-restore-section]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const key = input.dataset.restoreSection;
+      if (input.checked) restoreSelection.add(key);
+      else restoreSelection.delete(key);
+      input.closest('.check-option')?.classList.toggle('is-checked', input.checked);
+      updateRestoreControls(availableCount);
+    });
+  });
+
+  document.getElementById('restore-toggle-all').addEventListener('click', () => {
+    const selectAll = restoreSelection.size !== availableCount;
+    restoreSelection = selectAll ? new Set(parsed.availableSections) : new Set();
+    preview.querySelectorAll('[data-restore-section]').forEach((input) => {
+      if (input.disabled) return;
+      input.checked = selectAll;
+      input.closest('.check-option')?.classList.toggle('is-checked', selectAll);
+    });
+    updateRestoreControls(availableCount);
+  });
+
   document.getElementById('restore-cancel').addEventListener('click', () => {
     pendingRestore = null;
+    restoreSelection = new Set();
     preview.innerHTML = '';
   });
   document.getElementById('restore-confirm').addEventListener('click', (event) => {
@@ -254,12 +425,21 @@ function renderRestorePreview(container) {
 async function restoreBackup(button) {
   if (!pendingRestore) return;
   const { parsed, file } = pendingRestore;
+  const selectedSections = BACKUP_SECTIONS.filter(
+    (section) => restoreSelection.has(section.key) && parsed.availableSections.has(section.key)
+  );
+  if (!selectedSections.length) {
+    toast('Оберіть хоча б один розділ для відновлення.', 'warning');
+    return;
+  }
+
+  const selectedNames = selectedSections.map((section) => section.label).join(', ');
   const confirmed = await confirmDialog({
-    title: 'Відновити дані з резервної копії?',
+    title: 'Відновити вибрані дані?',
     body: `
-      <p>Поточний журнал буде повністю замінено даними з файлу <strong>${escapeHtml(file.name)}</strong>.</p>
-      <p>Записів у копії: <strong>${formatNumber(parsed.counts.entries)}</strong>. Перед заміною буде автоматично завантажено копію поточних даних.</p>
-      <p class="dialog-warning">Продовжуйте лише якщо впевнені у виборі файлу.</p>
+      <p>З файлу <strong>${escapeHtml(file.name)}</strong> буде відновлено: <strong>${escapeHtml(selectedNames)}</strong>.</p>
+      <p>Необрані розділи залишаться без змін. Перед заміною буде автоматично завантажено повну резервну копію поточних даних.</p>
+      <p class="dialog-warning">Продовжуйте лише якщо впевнені у виборі файлу та розділів.</p>
     `,
     confirmLabel: 'Так, відновити',
     cancelLabel: 'Скасувати',
@@ -269,20 +449,31 @@ async function restoreBackup(button) {
 
   setBusy(button, true, 'Відновлення…');
   try {
-    // Захисна копія поточного стану перед заміною.
-    await createBackup({ silent: true });
+    // Повна захисна копія поточного стану перед заміною.
+    await createBackup({ silent: true, full: true });
 
     const now = new Date().toISOString();
+    const targetStores = selectedSections.flatMap((section) => section.stores);
     const restoredData = {};
-    for (const storeName of ALL_STORES) {
+    for (const storeName of targetStores) {
       restoredData[storeName] = Array.isArray(parsed.data[storeName]) ? parsed.data[storeName] : [];
     }
-    const metaRows = restoredData.meta.filter(
+
+    const restoringAll = selectedSections.length === BACKUP_SECTIONS.length;
+    const baseMeta = restoringAll
+      ? Array.isArray(parsed.data.meta)
+        ? parsed.data.meta
+        : []
+      : Object.entries(state.meta).map(([key, value]) => ({ key, value }));
+
+    const metaRows = baseMeta.filter(
       (row) =>
         ![
           META_KEYS.schemaVersion,
           META_KEYS.appVersion,
           META_KEYS.lastRestoreAt,
+          META_KEYS.lastBackupAt,
+          META_KEYS.firstRunNoticeShown,
           META_KEYS.initialized
         ].includes(row.key)
     );
@@ -294,9 +485,9 @@ async function restoreBackup(button) {
       { key: META_KEYS.firstRunNoticeShown, value: true },
       { key: META_KEYS.initialized, value: true }
     );
-    restoredData.meta = metaRows;
+    restoredData[STORES.meta] = metaRows;
 
-    await replaceEverything(restoredData);
+    await replaceStores([...targetStores, STORES.meta], restoredData);
     try {
       await ensureDefaults();
     } catch (error) {
@@ -304,12 +495,9 @@ async function restoreBackup(button) {
     }
     await loadState();
     pendingRestore = null;
+    restoreSelection = new Set();
     window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
-    toast(
-      `Дані відновлено: ${formatNumber(parsed.counts.entries)} ${pluralize(parsed.counts.entries, 'запис', 'записи', 'записів')}.`,
-      'success',
-      { duration: 7000 }
-    );
+    toast(`Відновлено: ${selectedNames}.`, 'success', { duration: 7000 });
     location.hash = '#/journal';
   } catch (error) {
     toast(error.message || 'Не вдалося відновити дані. Поточна база не змінена.', 'error', { duration: 10000 });
@@ -332,10 +520,12 @@ function handleFile(file, container) {
       }
       const parsed = validateBackup(raw);
       pendingRestore = { file, parsed };
+      restoreSelection = new Set(parsed.availableSections);
       renderRestorePreview(container);
     })
     .catch((error) => {
       pendingRestore = null;
+      restoreSelection = new Set();
       if (preview) {
         preview.innerHTML = `
           <div class="alert alert-error">
@@ -347,25 +537,137 @@ function handleFile(file, container) {
     });
 }
 
+async function confirmActionWithOptionalBackup({ title, descriptionHtml, confirmLabel, warningText }) {
+  const body = document.createElement('div');
+  body.innerHTML = `
+    ${descriptionHtml}
+    <label class="check-option is-checked clear-db-backup-option">
+      <input type="checkbox" id="danger-action-backup" checked>
+      <span class="check-box" aria-hidden="true"></span>
+      <span class="check-text">Завантажити резервну копію перед очищенням</span>
+    </label>
+    <p class="dialog-warning">${escapeHtml(warningText)}</p>
+  `;
+  const backupCheckbox = body.querySelector('#danger-action-backup');
+  backupCheckbox.addEventListener('change', () => {
+    backupCheckbox.closest('.check-option')?.classList.toggle('is-checked', backupCheckbox.checked);
+  });
+
+  const confirmed = await openDialog({
+    title,
+    body,
+    confirmLabel,
+    cancelLabel: 'Скасувати',
+    danger: true
+  });
+  return { confirmed, withBackup: Boolean(confirmed && backupCheckbox.checked) };
+}
+
+export async function confirmAndClearDatabase(options = {}) {
+  const origin = location.origin || location.href;
+  const { confirmed, withBackup } = await confirmActionWithOptionalBackup({
+    title: 'Очистити базу даних?',
+    descriptionHtml: `
+      <p>Буде видалено всі записи журналу, обладнання, інвентарні номери, локації, шаблони та налаштування для адреси <strong>${escapeHtml(origin)}</strong>.</p>
+      <p>Інші адреси (наприклад, інший хост або порт) не зміняться. Після очищення залишаться лише стандартні види обслуговування.</p>
+    `,
+    confirmLabel: 'Очистити базу',
+    warningText: 'Цю дію не можна скасувати без резервної копії.'
+  });
+  if (!confirmed) return false;
+
+  const button = options.button || null;
+  setBusy(button, true, 'Очищення…');
+  try {
+    if (withBackup) {
+      await createBackup({ silent: true, full: true });
+    }
+    await clearDatabase();
+    await ensureDefaults();
+    await setMetaValue(META_KEYS.firstRunNoticeShown, true);
+    await loadState();
+    window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
+    toast('Базу даних очищено.', 'success');
+    if (typeof options.onCleared === 'function') options.onCleared();
+    return true;
+  } catch (error) {
+    toast(error.message || 'Не вдалося очистити базу даних.', 'error');
+    return false;
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+export async function confirmAndResetBrowserData(options = {}) {
+  const origin = location.origin || location.href;
+  const { confirmed, withBackup } = await confirmActionWithOptionalBackup({
+    title: 'Очистити дані браузера для цієї сторінки?',
+    descriptionHtml: `
+      <p>Для адреси <strong>${escapeHtml(origin)}</strong> буде повністю видалено базу IndexedDB (<code>${escapeHtml(DB_NAME)}</code>), збережені налаштування інтерфейсу (<code>localStorage</code>/<code>sessionStorage</code>), офлайн-кеш та Service Worker.</p>
+      <p>Сторінка перезавантажиться у стані першого запуску. Інші адреси (інший хост або порт) не зачіпаються.</p>
+    `,
+    confirmLabel: 'Скинути все і перезавантажити',
+    warningText: 'Усі локальні дані на цій сторінці буде повністю обнулено.'
+  });
+  if (!confirmed) return false;
+
+  const button = options.button || null;
+  setBusy(button, true, 'Скидання…');
+  try {
+    if (withBackup) {
+      await createBackup({ silent: true, full: true });
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    }
+    await deleteDatabaseCompletely();
+    try {
+      localStorage.clear();
+      sessionStorage.clear();
+    } catch {
+      // Ігноруємо обмеження доступу до Web Storage.
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((key) => caches.delete(key)));
+    }
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((registration) => registration.unregister()));
+    }
+    history.replaceState(null, '', location.pathname + location.search);
+    location.reload();
+    return true;
+  } catch (error) {
+    toast(error.message || 'Не вдалося повністю очистити дані браузера.', 'error', { duration: 9000 });
+    return false;
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+function updateBackupControls() {
+  const createButton = document.getElementById('create-backup');
+  if (createButton) createButton.disabled = backupSelection.size === 0;
+  const toggle = document.getElementById('backup-toggle-all');
+  if (toggle) {
+    toggle.textContent = backupSelection.size === BACKUP_SECTIONS.length ? 'Зняти все' : 'Обрати все';
+  }
+}
+
 export function renderBackup(container) {
   pendingRestore = null;
+  restoreSelection = new Set();
   const status = backupStatus();
-  const counts = {
-    entries: state.entries.length,
-    equipment: state.equipment.length,
-    templates:
-      state.templates.fault.length +
-      state.templates.work.length +
-      state.templates.material.length +
-      state.templates.note.length
-  };
+  const counts = Object.fromEntries(
+    BACKUP_SECTIONS.map((section) => [section.key, stateSectionCount(section)])
+  );
+  const allSelected = backupSelection.size === BACKUP_SECTIONS.length;
 
   container.innerHTML = `
     <div class="page-head">
       <div>
         <div class="eyebrow">Захист даних</div>
         <h1>Резервне копіювання</h1>
-        <p class="page-subtitle">Один JSON-файл містить усі записи, довідники, шаблони та налаштування. Зберігайте його на диску або в особистій папці.</p>
+        <p class="page-subtitle">JSON-файл може містити як усю базу, так і лише вибрані розділи. Дані обробляються локально у браузері.</p>
       </div>
       <a class="btn btn-secondary" href="#/settings/storage">${icon('settings')} Стан сховища</a>
     </div>
@@ -376,26 +678,33 @@ export function renderBackup(container) {
         <h2>${escapeHtml(status.title)}</h2>
         <p>${escapeHtml(status.text)}</p>
       </div>
-      <button type="button" class="btn btn-primary" id="create-backup">${icon('download')} Створити копію</button>
+      <button type="button" class="btn btn-primary" id="create-backup" ${backupSelection.size ? '' : 'disabled'}>${icon('download')} Створити копію</button>
     </section>
 
     <div class="two-column">
       <section class="card">
-        <h2>Що входить у копію</h2>
-        <p class="page-subtitle">Копія створюється повністю локально у браузері.</p>
-        <ul class="check-list">
-          <li>${icon('check')} ${formatNumber(counts.entries)} ${pluralize(counts.entries, 'запис журналу', 'записи журналу', 'записів журналу')}</li>
-          <li>${icon('check')} ${formatNumber(counts.equipment)} ${pluralize(counts.equipment, 'одиниця обладнання', 'одиниці обладнання', 'одиниць обладнання')}</li>
-          <li>${icon('check')} ${formatNumber(counts.templates)} ${pluralize(counts.templates, 'шаблон', 'шаблони', 'шаблонів')}</li>
-          <li>${icon('check')} усі довідники, локації, види робіт і налаштування</li>
-          <li>${icon('check')} версія схеми та службові метадані</li>
-        </ul>
+        <div class="backup-card-head">
+          <div>
+            <h2>Що входить у копію</h2>
+            <p class="page-subtitle">Копія створюється повністю локально у браузері. Оберіть потрібні розділи.</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-small" id="backup-toggle-all">
+            ${allSelected ? 'Зняти все' : 'Обрати все'}
+          </button>
+        </div>
+        <div class="backup-check-list" id="backup-section-list">
+          ${renderSectionCheckboxList(BACKUP_SECTIONS, backupSelection, {
+            scope: 'backup',
+            counts
+          })}
+        </div>
+        <p class="field-hint backup-meta-hint">Версія схеми та службові метадані включаються автоматично.</p>
       </section>
 
       <section class="card">
         <h2>Як зберігати копії</h2>
         <ol class="steps-list">
-          <li>Натисніть «Створити копію» — файл потрапить у папку «Завантаження».</li>
+          <li>Позначте потрібні розділи та натисніть «Створити копію» — файл потрапить у папку «Завантаження».</li>
           <li>Перенесіть файл у постійну папку або на зовнішній диск.</li>
           <li>Створюйте нову копію після важливих змін, бажано щотижня.</li>
         </ol>
@@ -407,9 +716,9 @@ export function renderBackup(container) {
       <div class="preview-head">
         <div>
           <h2>Відновлення з файлу</h2>
-          <p class="page-subtitle">Спочатку програма перевірить структуру та покаже, що саме буде відновлено.</p>
+          <p class="page-subtitle">Після вибору файлу програма покаже його вміст і дозволить обрати, які розділи відновити.</p>
         </div>
-        <span class="badge badge-warning">Заміна даних</span>
+        <span class="badge badge-warning">Заміна вибраного</span>
       </div>
 
       <div class="dropzone" id="restore-dropzone" role="button" tabindex="0" aria-label="Вибрати файл резервної копії">
@@ -423,16 +732,41 @@ export function renderBackup(container) {
     </section>
   `;
 
+  container.querySelectorAll('[data-backup-section]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const key = input.dataset.backupSection;
+      if (input.checked) backupSelection.add(key);
+      else backupSelection.delete(key);
+      input.closest('.check-option')?.classList.toggle('is-checked', input.checked);
+      updateBackupControls();
+    });
+  });
+
+  document.getElementById('backup-toggle-all').addEventListener('click', () => {
+    const selectAll = backupSelection.size !== BACKUP_SECTIONS.length;
+    backupSelection = selectAll ? new Set(BACKUP_SECTIONS.map((s) => s.key)) : new Set();
+    container.querySelectorAll('[data-backup-section]').forEach((input) => {
+      input.checked = selectAll;
+      input.closest('.check-option')?.classList.toggle('is-checked', selectAll);
+    });
+    updateBackupControls();
+  });
+
   document.getElementById('create-backup').addEventListener('click', async (event) => {
+    if (!backupSelection.size) {
+      toast('Оберіть хоча б один розділ для резервної копії.', 'warning');
+      return;
+    }
     const button = event.currentTarget;
     setBusy(button, true, 'Створення…');
     try {
-      await createBackup();
+      await createBackup({ full: false, sections: backupSelection });
       renderBackup(container);
     } catch (error) {
       toast(error.message || 'Не вдалося створити резервну копію.', 'error');
     } finally {
       setBusy(button, false);
+      updateBackupControls();
     }
   });
 

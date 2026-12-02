@@ -41,6 +41,13 @@ function normalizeDictionaryItem(item) {
   };
 }
 
+function normalizeInventoryItem(item) {
+  const normalized = normalizeDictionaryItem(item);
+  if (!normalized) return null;
+  const equipmentId = typeof item.equipmentId === 'string' && item.equipmentId ? item.equipmentId : null;
+  return { ...normalized, equipmentId };
+}
+
 function normalizeTemplate(item) {
   if (!item || typeof item !== 'object' || typeof item.id !== 'string') return null;
   const text = singleLine(item.text);
@@ -55,7 +62,7 @@ export async function loadState() {
     (entry) => entry && typeof entry === 'object' && typeof entry.id === 'string'
   );
   state.equipment = (data.equipment || []).map(normalizeDictionaryItem).filter(Boolean);
-  state.inventories = (data.inventories || []).map(normalizeDictionaryItem).filter(Boolean);
+  state.inventories = (data.inventories || []).map(normalizeInventoryItem).filter(Boolean);
   state.locations = (data.locations || []).map(normalizeDictionaryItem).filter(Boolean);
   state.serviceTypes = (data.serviceTypes || []).map(normalizeDictionaryItem).filter(Boolean);
 
@@ -115,6 +122,19 @@ export function findEquipment(id) {
 
 export function findEquipmentByName(name) {
   return findItemByName('equipment', name);
+}
+
+export function inventoriesFor(equipmentId, includeArchived = false) {
+  if (!equipmentId) return [];
+  return state.inventories
+    .filter((item) => item.equipmentId === equipmentId && (includeArchived || !item.archived))
+    .sort((a, b) => compareText(a.value || a.name, b.value || b.name));
+}
+
+export function unboundInventories() {
+  return state.inventories
+    .filter((item) => !item.equipmentId)
+    .sort((a, b) => compareText(a.value || a.name, b.value || b.name));
 }
 
 export function templatesFor(kind, equipmentId, includeArchived = false) {
