@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%" role="img" aria-label="Work Journal">
+  <rect width="512" height="512" fill="#12233f"/>
+  <circle cx="256" cy="248" r="224" fill="#1b3559" opacity="0.55"/>
+  <rect x="128" y="94" width="256" height="324" rx="44" fill="#f0b352"/>
+  <path d="M176 94v324" stroke="#12233f" stroke-width="18" stroke-linecap="round" opacity="0.92"/>
+  <path d="M216 176h120M216 228h92M216 280h108" stroke="#12233f" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="352" cy="354" r="64" fill="#1f7a4d" stroke="#12233f" stroke-width="8"/>
+  <path d="m320 354 22 22 44-52" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

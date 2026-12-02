@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Work Journal — журнал ремонтів</title>
+  <meta name="description" content="Локальний журнал щоденного обліку ремонтів і технічного обслуговування обладнання з експортом у Microsoft Excel.">
+  <meta name="theme-color" content="#12233f">
+  <meta name="color-scheme" content="light">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Work Journal">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="boot-screen" class="boot-screen">
+    <div class="boot-logo" aria-hidden="true">
+      <svg viewBox="0 0 512 512" focusable="false">
+        <rect x="116" y="84" width="280" height="344" rx="46" fill="none" stroke="currentColor" stroke-width="28"/>
+        <path d="M176 84v344" stroke="currentColor" stroke-width="22" stroke-linecap="round"/>
+        <path d="M220 170h132M220 226h100M220 282h118" stroke="currentColor" stroke-width="22" stroke-linecap="round"/>
+        <path d="m232 350 34 34 66-78" fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="boot-title">Work Journal</div>
+    <div class="boot-text" id="boot-text">Підготовка локальної бази…</div>
+    <div class="boot-spinner" aria-hidden="true"></div>
+    <p class="boot-hint" id="boot-hint" hidden>
+      Якщо це повідомлення не зникає, відкрийте програму за посиланням GitHub Pages
+      або через локальний веб-сервер. Пряме відкриття файлу index.html не підтримується.
+    </p>
+  </div>
+
+  <div id="app" hidden></div>
+
+  <noscript>
+    <div class="fatal-screen">
+      <div class="card fatal-card">
+        <h1>Потрібен JavaScript</h1>
+        <p>Work Journal працює повністю у браузері. Увімкніть JavaScript у Chrome або Edge і перезавантажте сторінку.</p>
+      </div>
+    </div>
+  </noscript>
+
+  <script>
+    // Якщо модулі не завантажилися (наприклад, файл відкрито напряму),
+    // підказуємо причину замість нескінченного екрана завантаження.
+    setTimeout(function () {
+      var app = document.getElementById('app');
+      var hint = document.getElementById('boot-hint');
+      var text = document.getElementById('boot-text');
+      if (app && app.hidden && hint) {
+        hint.hidden = false;
+        if (text) text.textContent = 'Застосунок не запустився.';
+      }
+    }, 9000);
+  </script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

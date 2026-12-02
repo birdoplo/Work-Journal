@@ -1,0 +1,1071 @@
+// Форма нового запису та редагування. Усі 14 полів, автозаповнення,
+// шаблони, прив'язані до обладнання, і збереження в IndexedDB.
+
+import {
+  STORES,
+  TEMPLATE_KINDS,
+  TEMPLATE_KIND_ORDER
+} from './constants.js';
+import { putRecord } from './db.js';
+import {
+  state,
+  activeItems,
+  defaultItem,
+  findEquipment,
+  responsibleName,
+  templatesFor,
+  loadState
+} from './state.js';
+import {
+  buildSequenceMap,
+  cleanMultiline,
+  displayDate,
+  durationParts,
+  escapeAttr,
+  escapeHtml,
+  formatDuration,
+  isValidISODate,
+  joinList,
+  secondsFromParts,
+  singleLine,
+  todayISO,
+  uid,
+  validateDurationParts,
+  compareText
+} from './util.js';
+import {
+  createCombobox,
+  toast,
+  setBusy,
+  icon,
+  confirmDialog
+} from './ui.js';
+
+const SINGLE_FIELDS = {
+  inventories: {
+    draftKey: 'inventory',
+    customKey: 'inventoryCustom',
+    comboId: 'inventory-combo',
+    inputId: 'inventory-input',
+    customId: 'inventory-custom',
+    label: 'Інвентарний',
+    placeholder: 'Почніть вводити номер…',
+    customPlaceholder: 'Інший варіант (власний номер)',
+    saveLabel: 'Зберегти номер у довідник'
+  },
+  locations: {
+    draftKey: 'location',
+    customKey: 'locationCustom',
+    comboId: 'location-combo',
+    inputId: 'location-input',
+    customId: 'location-custom',
+    label: 'Локація',
+    placeholder: 'Почніть вводити локацію…',
+    customPlaceholder: 'Інший варіант (власна локація)',
+    saveLabel: 'Зберегти локацію в довідник'
+  },
+  serviceTypes: {
+    draftKey: 'serviceType',
+    customKey: 'serviceTypeCustom',
+    comboId: 'serviceType-combo',
+    inputId: 'serviceType-input',
+    customId: 'serviceType-custom',
+    label: 'Вид обслуговування',
+    placeholder: 'Почніть вводити вид робіт…',
+    customPlaceholder: 'Інший варіант (власний вид)',
+    saveLabel: 'Зберегти вид у довідник'
+  }
+};
+
+let draft = null;
+let currentCombos = {};
+let currentTemplateOptions = { fault: [], work: [], material: [], note: [] };
+let activeDirty = false;
+let beforeUnloadHandler = null;
+let lastSavedMessage = '';
+let savedMessageToken = 0;
+
+export function isEntryFormDirty() {
+  return Boolean(draft && activeDirty);
+}
+
+function normalizeSelection(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === 'string') {
+        const text = singleLine(item);
+        return text ? { id: uid(), text } : null;
+      }
+      if (!item || typeof item !== 'object') return null;
+      const text = singleLine(item.text ?? '');
+      if (!text) return null;
+      return { id: typeof item.id === 'string' && item.id ? item.id : uid(), text };
+    })
+    .filter(Boolean);
+}
+
+function createEmptyDraft() {
+  const location = defaultItem('locations');
+  const serviceType = defaultItem('serviceTypes');
+  return {
+    id: null,
+    createdAt: null,
+    updatedAt: null,
+    brokenDate: todayISO(),
+    repairDate: todayISO(),
+    equipmentId: null,
+    equipmentName: '',
+    equipmentCustom: '',
+    inventory: '',
+    inventoryCustom: '',
+    location: location?.name || '',
+    locationCustom: '',
+    serviceType: serviceType?.name || '',
+    serviceTypeCustom: '',
+    faults: [],
+    faultCustom: '',
+    works: [],
+    workCustom: '',
+    materials: [],
+    materialCustom: '',
+    notes: [],
+    noteCustom: '',
+    responsible: responsibleName(),
+    downtimeSec: 0,
+    workTimeSec: 0
+  };
+}
+
+function draftFromEntry(entry, copy) {
+  const base = createEmptyDraft();
+  const equipmentName =
+    singleLine(entry.equipmentName ?? '') ||
+    findEquipment(entry.equipmentId)?.name ||
+    '';
+  const hasEquipmentId = typeof entry.equipmentId === 'string' && entry.equipmentId;
+  return {
+    ...base,
+    id: copy ? null : entry.id || null,
+    createdAt: copy ? null : entry.createdAt || null,
+    updatedAt: copy ? null : entry.updatedAt || null,
+    brokenDate: copy ? todayISO() : entry.brokenDate || todayISO(),
+    repairDate: copy ? todayISO() : entry.repairDate || todayISO(),
+    equipmentId: hasEquipmentId ? entry.equipmentId : null,
+    equipmentName,
+    equipmentCustom: !hasEquipmentId && equipmentName ? equipmentName : '',
+    inventory: singleLine(entry.inventory ?? ''),
+    inventoryCustom: '',
+    location: singleLine(entry.location ?? ''),
+    locationCustom: '',
+    serviceType: singleLine(entry.serviceType ?? ''),
+    serviceTypeCustom: '',
+    faults: normalizeSelection(entry.faults),
+    faultCustom: cleanMultiline(entry.faultCustom ?? ''),
+    works: normalizeSelection(entry.works),
+    workCustom: cleanMultiline(entry.workCustom ?? ''),
+    materials: normalizeSelection(entry.materials),
+    materialCustom: cleanMultiline(entry.materialCustom ?? ''),
+    notes: normalizeSelection(entry.notes),
+    noteCustom: cleanMultiline(entry.noteCustom ?? ''),
+    responsible: singleLine(entry.responsible ?? base.responsible),
+    downtimeSec: Math.max(0, Math.floor(Number(entry.downtimeSec) || 0)),
+    workTimeSec: Math.max(0, Math.floor(Number(entry.workTimeSec) || 0))
+  };
+}
+
+function entryNumberForDraft() {
+  if (!isValidISODate(draft.repairDate)) return null;
+  const sameDay = state.entries.filter((entry) => entry.repairDate === draft.repairDate);
+  if (draft.id) {
+    const list = [
+      ...sameDay.filter((entry) => entry.id !== draft.id),
+      { id: draft.id, createdAt: draft.createdAt || new Date().toISOString() }
+    ].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    return list.findIndex((entry) => entry.id === draft.id) + 1;
+  }
+  return sameDay.length + 1;
+}
+
+function setNumberBadge() {
+  const numberElement = document.getElementById('entry-number-value');
+  const dateElement = document.getElementById('entry-number-date');
+  if (!numberElement || !dateElement) return;
+  const number = entryNumberForDraft();
+  numberElement.textContent = number ? String(number) : '—';
+  dateElement.textContent = isValidISODate(draft.repairDate)
+    ? `за ${displayDate(draft.repairDate)}`
+    : 'вкажіть дату ремонту';
+}
+
+function updateDateHint(field) {
+  const hint = document.getElementById(`${field}-display`);
+  if (hint) hint.textContent = isValidISODate(draft[field]) ? displayDate(draft[field]) : 'Оберіть дату';
+}
+
+function readDurationParts(kind) {
+  const hours = document.querySelector(`[data-duration="${kind}"][data-part="hours"]`);
+  const minutes = document.querySelector(`[data-duration="${kind}"][data-part="minutes"]`);
+  const seconds = document.querySelector(`[data-duration="${kind}"][data-part="seconds"]`);
+  return {
+    hours: hours ? Number(hours.value || 0) : 0,
+    minutes: minutes ? Number(minutes.value || 0) : 0,
+    seconds: seconds ? Number(seconds.value || 0) : 0
+  };
+}
+
+function updateDurationPreview(kind) {
+  const parts = readDurationParts(kind);
+  const total = secondsFromParts(parts.hours, parts.minutes, parts.seconds);
+  if (kind === 'downtime') draft.downtimeSec = total;
+  if (kind === 'workTime') draft.workTimeSec = total;
+  const preview = document.getElementById(`${kind}-preview`);
+  if (preview) preview.textContent = formatDuration(total);
+}
+
+function customSaveButton(key) {
+  return document.querySelector(`[data-save-custom="${key}"]`);
+}
+
+function refreshCustomSaveButton(key) {
+  const button = customSaveButton(key);
+  if (!button) return;
+  const config = key === 'equipment' ? null : SINGLE_FIELDS[key];
+  const inputId = key === 'equipment' ? 'equipment-custom' : config.customId;
+  const input = document.getElementById(inputId);
+  button.disabled = !input || !singleLine(input.value);
+}
+
+function refreshTemplateSaveButton(kind) {
+  const button = document.querySelector(`[data-save-template="${kind}"]`);
+  if (!button) return;
+  const textarea = document.querySelector(`[data-custom-template="${kind}"]`);
+  button.disabled = !draft.equipmentId || !textarea || !singleLine(textarea.value);
+}
+
+function refreshAllCustomButtons() {
+  refreshCustomSaveButton('equipment');
+  for (const key of Object.keys(SINGLE_FIELDS)) refreshCustomSaveButton(key);
+  for (const kind of TEMPLATE_KIND_ORDER) refreshTemplateSaveButton(kind);
+}
+
+function markDirty() {
+  activeDirty = true;
+}
+
+function showFormAlert(message) {
+  const box = document.getElementById('form-alert');
+  if (!box) return;
+  box.innerHTML = `<div class="alert alert-error" role="alert">${icon('alert')}<div>${escapeHtml(message)}</div></div>`;
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function clearFormAlert() {
+  const box = document.getElementById('form-alert');
+  if (box) box.innerHTML = '';
+}
+
+function renderTemplateGroups() {
+  const container = document.getElementById('template-groups');
+  if (!container) return;
+  const equipmentId = draft.equipmentId;
+
+  container.innerHTML = TEMPLATE_KIND_ORDER.map((kind) => {
+    const config = TEMPLATE_KINDS[kind];
+    const selected = draft[config.formKey] || [];
+    const selectedById = new Map(selected.map((item) => [item.id, item]));
+    const active = equipmentId ? templatesFor(kind, equipmentId, false) : [];
+    const options = [];
+    const seen = new Set();
+
+    for (const template of active) {
+      const stored = selectedById.get(template.id);
+      options.push({
+        id: template.id,
+        text: stored ? stored.text : template.text,
+        archived: false,
+        stale: Boolean(stored && stored.text !== template.text)
+      });
+      seen.add(template.id);
+    }
+    for (const item of selected) {
+      if (!seen.has(item.id)) {
+        options.push({ id: item.id, text: item.text, archived: true, stale: false });
+        seen.add(item.id);
+      }
+    }
+    options.sort((a, b) => compareText(a.text, b.text));
+    currentTemplateOptions[kind] = options;
+
+    const checkedIds = new Set(selected.map((item) => item.id));
+    const checkboxHtml = options
+      .map((option, index) => {
+        const checked = checkedIds.has(option.id);
+        const badges = [
+          option.archived ? '<span class="badge badge-muted">архів</span>' : '',
+          option.stale ? '<span class="badge badge-info">текст у записі</span>' : ''
+        ].join('');
+        return `
+          <label class="check-option${checked ? ' is-checked' : ''}">
+            <input type="checkbox" data-template-kind="${kind}" data-template-id="${escapeAttr(option.id)}"
+              id="tpl-${kind}-${index}" ${checked ? 'checked' : ''}>
+            <span class="check-box" aria-hidden="true"></span>
+            <span class="check-text">${escapeHtml(option.text)}${badges ? ` ${badges}` : ''}</span>
+          </label>
+        `;
+      })
+      .join('');
+
+    let message = '';
+    if (!equipmentId) {
+      message = '<p class="hint-box">Оберіть обладнання з довідника — після цього з’являться готові варіанти. Власний текст можна ввести нижче.</p>';
+    } else if (!options.length) {
+      message = '<p class="hint-box">Для цього обладнання ще немає шаблонів. Додайте їх у налаштуваннях або збережіть власний текст нижче.</p>';
+    }
+
+    return `
+      <div class="template-block" data-template-block="${kind}">
+        <div class="template-head">
+          <h3>${escapeHtml(config.title)}</h3>
+          <a class="link-small" href="#/settings/templates">Керувати шаблонами</a>
+        </div>
+        ${message}
+        ${options.length ? `<div class="check-grid">${checkboxHtml}</div>` : ''}
+        <div class="custom-text-block">
+          <label class="sub-label" for="custom-${kind}">Інший варіант</label>
+          <textarea class="input textarea" id="custom-${kind}" rows="2" maxlength="1000"
+            data-custom-template="${kind}"
+            placeholder="Додатковий текст (необов’язково)">${escapeHtml(draft[config.customKey] || '')}</textarea>
+          <div class="custom-actions">
+            <button type="button" class="btn btn-ghost btn-small" data-save-template="${kind}">
+              ${icon('plus')} Зберегти в довідник
+            </button>
+            <span class="field-hint">${
+              equipmentId
+                ? `Варіант буде прив’язаний до обладнання «${escapeHtml(draft.equipmentName || findEquipment(equipmentId)?.name || '')}».`
+                : 'Спочатку виберіть обладнання з довідника.'
+            }</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  refreshAllCustomButtons();
+}
+
+function equipmentOptions() {
+  const options = activeItems('equipment').map((item) => ({
+    id: item.id,
+    label: item.name,
+    archived: false
+  }));
+  if (draft.equipmentId) {
+    const existing = options.find((item) => item.id === draft.equipmentId);
+    if (existing) {
+      if (draft.equipmentName && existing.label !== draft.equipmentName) {
+        existing.label = draft.equipmentName;
+        existing.hint = 'назву змінено в довіднику';
+      }
+    } else {
+      options.push({
+        id: draft.equipmentId,
+        label: draft.equipmentName || 'Архівне обладнання',
+        archived: true,
+        hint: 'у записі'
+      });
+    }
+  }
+  return options;
+}
+
+function mountEquipmentCombo() {
+  const container = document.getElementById('equipment-combo');
+  if (!container) return;
+  container.innerHTML = '';
+  const options = equipmentOptions();
+  const combo = createCombobox({
+    items: options,
+    value: draft.equipmentId,
+    valueLabel: draft.equipmentName,
+    id: 'equipment-input',
+    ariaLabel: 'Найменування обладнання',
+    placeholder: 'Почніть вводити назву…',
+    emptyText: 'Не вибрано',
+    allowClear: true,
+    onChange: (item) => {
+      const nextId = item?.id || null;
+      const changed = nextId !== draft.equipmentId;
+      markDirty();
+      draft.equipmentId = nextId;
+      draft.equipmentName = item?.label || '';
+      draft.equipmentCustom = '';
+      const custom = document.getElementById('equipment-custom');
+      if (custom) custom.value = '';
+      if (changed) {
+        // Шаблони прив'язані до обладнання, тому вибір попереднього
+        // обладнання не переноситься на нове.
+        draft.faults = [];
+        draft.works = [];
+        draft.materials = [];
+        draft.notes = [];
+      }
+      refreshCustomSaveButton('equipment');
+      renderTemplateGroups();
+    }
+  });
+  container.appendChild(combo.root);
+  currentCombos.equipment = combo;
+}
+
+function dictionaryOptions(stateKey) {
+  const field = stateKey === 'inventories' ? 'value' : 'name';
+  const options = activeItems(stateKey).map((item) => ({
+    id: item.id,
+    label: singleLine(item[field] || item.name),
+    archived: false
+  }));
+  return options;
+}
+
+function mountDictionaryCombo(stateKey) {
+  const config = SINGLE_FIELDS[stateKey];
+  const container = document.getElementById(config.comboId);
+  if (!container) return;
+  container.innerHTML = '';
+  const text = singleLine(draft[config.draftKey]);
+  const options = dictionaryOptions(stateKey);
+  let value = options.find((item) => item.label === text)?.id || null;
+  if (text && !value) {
+    const syntheticId = `stored-${stateKey}`;
+    options.push({ id: syntheticId, label: text, archived: true, hint: 'у записі' });
+    value = syntheticId;
+  }
+  const combo = createCombobox({
+    items: options,
+    value,
+    valueLabel: text,
+    id: config.inputId,
+    ariaLabel: config.label,
+    placeholder: config.placeholder,
+    emptyText: 'Не вибрано',
+    allowClear: true,
+    onChange: (item) => {
+      markDirty();
+      draft[config.draftKey] = item?.label || '';
+      draft[config.customKey] = '';
+      const custom = document.getElementById(config.customId);
+      if (custom) custom.value = '';
+      refreshCustomSaveButton(stateKey);
+    }
+  });
+  container.appendChild(combo.root);
+  currentCombos[stateKey] = combo;
+}
+
+function mountAllCombos() {
+  currentCombos = {};
+  mountEquipmentCombo();
+  for (const stateKey of Object.keys(SINGLE_FIELDS)) mountDictionaryCombo(stateKey);
+}
+
+function durationFieldHtml(kind, label, seconds) {
+  const parts = durationParts(seconds);
+  return `
+    <div class="field">
+      <span class="field-label">${escapeHtml(label)}</span>
+      <div class="duration-input" data-duration-group="${kind}">
+        <div class="duration-part">
+          <input class="input duration-number" type="number" inputmode="numeric" min="0" max="999999" step="1"
+            data-duration="${kind}" data-part="hours" value="${parts.hours}"
+            aria-label="${escapeAttr(label)}: години">
+          <span>год</span>
+        </div>
+        <span class="duration-colon">:</span>
+        <div class="duration-part">
+          <input class="input duration-number" type="number" inputmode="numeric" min="0" max="59" step="1"
+            data-duration="${kind}" data-part="minutes" value="${parts.minutes}"
+            aria-label="${escapeAttr(label)}: хвилини">
+          <span>хв</span>
+        </div>
+        <span class="duration-colon">:</span>
+        <div class="duration-part">
+          <input class="input duration-number" type="number" inputmode="numeric" min="0" max="59" step="1"
+            data-duration="${kind}" data-part="seconds" value="${parts.seconds}"
+            aria-label="${escapeAttr(label)}: секунди">
+          <span>с</span>
+        </div>
+        <span class="duration-preview" id="${kind}-preview">${formatDuration(seconds)}</span>
+      </div>
+      <span class="field-hint">Формат ГГ:ХХ:СС. Години можуть бути більшими за 24.</span>
+    </div>
+  `;
+}
+
+function singleDictionaryFieldHtml(stateKey) {
+  const config = SINGLE_FIELDS[stateKey];
+  return `
+    <div class="field">
+      <label for="${config.inputId}">${escapeHtml(config.label)}</label>
+      <div id="${config.comboId}"></div>
+      <label class="sub-label" for="${config.customId}">Інший варіант</label>
+      <input class="input" id="${config.customId}" type="text" maxlength="300"
+        data-custom-single="${stateKey}" value="${escapeAttr(draft[config.customKey])}"
+        placeholder="${escapeAttr(config.customPlaceholder)}">
+      <div class="custom-actions">
+        <button type="button" class="btn btn-ghost btn-small" data-save-custom="${stateKey}">
+          ${icon('plus')} ${escapeHtml(config.saveLabel)}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+export function disposeEntryForm() {
+  if (beforeUnloadHandler) {
+    window.removeEventListener('beforeunload', beforeUnloadHandler);
+    beforeUnloadHandler = null;
+  }
+  draft = null;
+  activeDirty = false;
+  currentCombos = {};
+}
+
+export function renderEntryForm(container, options = {}) {
+  disposeEntryForm();
+  const editing = Boolean(options.entry && !options.copy);
+  const copying = Boolean(options.entry && options.copy);
+  draft = options.entry ? draftFromEntry(options.entry, copying) : createEmptyDraft();
+  currentTemplateOptions = { fault: [], work: [], material: [], note: [] };
+  activeDirty = false;
+
+  if (options.savedMessage) {
+    lastSavedMessage = options.savedMessage;
+    savedMessageToken += 1;
+    const token = savedMessageToken;
+    setTimeout(() => {
+      if (token !== savedMessageToken) return;
+      lastSavedMessage = '';
+      document.getElementById('saved-banner')?.remove();
+    }, 10000);
+  }
+
+  const title = editing ? 'Редагування запису' : copying ? 'Копія запису' : 'Новий запис';
+  const eyebrow = editing ? 'Редагування' : copying ? 'Швидке дублювання' : 'Щоденний журнал';
+  const submitLabel = editing ? 'Зберегти зміни' : 'Зберегти запис';
+  const equipmentName = draft.equipmentName;
+
+  container.innerHTML = `
+    <form class="entry-form" id="entry-form" novalidate>
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">${escapeHtml(eyebrow)}</div>
+          <h1>${escapeHtml(title)}</h1>
+          <p class="page-subtitle">${
+            editing
+              ? 'Змініть потрібні поля. Номер і дати перераховуються автоматично.'
+              : copying
+                ? 'Дати встановлено на сьогодні. Перевірте поля та збережіть як новий запис.'
+                : 'Заповніть поля зверху вниз. Дати, локація, вид робіт і відповідальний уже підставлені.'
+          }</p>
+        </div>
+        <div class="entry-number" aria-live="polite">
+          <span class="entry-number-label">Запис</span>
+          <span class="entry-number-value" id="entry-number-value">—</span>
+          <span class="entry-number-date" id="entry-number-date">вкажіть дату ремонту</span>
+        </div>
+      </div>
+
+      ${lastSavedMessage ? `
+        <div class="alert alert-success saved-banner" id="saved-banner" role="status">
+          ${icon('save')}
+          <div>${escapeHtml(lastSavedMessage)}</div>
+          <button type="button" class="icon-button" id="saved-banner-close" aria-label="Закрити">×</button>
+        </div>
+      ` : ''}
+
+      <div id="form-alert"></div>
+
+      <section class="card form-section">
+        <div class="section-head">
+          <span class="section-num">1</span>
+          <div><h2>Облік</h2><p>Дати, локація та вид обслуговування</p></div>
+        </div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="brokenDate">Дата поломки</label>
+            <input class="input" type="date" id="brokenDate" data-field="brokenDate" value="${escapeAttr(draft.brokenDate)}" required>
+            <span class="field-hint" id="brokenDate-display">${escapeHtml(displayDate(draft.brokenDate) || 'Оберіть дату')}</span>
+          </div>
+          <div class="field">
+            <label for="repairDate">Дата ремонту</label>
+            <input class="input" type="date" id="repairDate" data-field="repairDate" value="${escapeAttr(draft.repairDate)}" required>
+            <span class="field-hint" id="repairDate-display">${escapeHtml(displayDate(draft.repairDate) || 'Оберіть дату')}</span>
+          </div>
+          ${singleDictionaryFieldHtml('locations')}
+          ${singleDictionaryFieldHtml('serviceTypes')}
+        </div>
+      </section>
+
+      <section class="card form-section">
+        <div class="section-head">
+          <span class="section-num">2</span>
+          <div><h2>Обладнання</h2><p>Назва та інвентарний номер</p></div>
+        </div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="equipment-input">Найменування обладнання</label>
+            <div id="equipment-combo"></div>
+            <label class="sub-label" for="equipment-custom">Інший варіант</label>
+            <input class="input" id="equipment-custom" type="text" maxlength="300"
+              data-custom-single="equipment" value="${escapeAttr(draft.equipmentCustom)}"
+              placeholder="Власна назва обладнання">
+            <div class="custom-actions">
+              <button type="button" class="btn btn-ghost btn-small" data-save-custom="equipment">
+                ${icon('plus')} Зберегти обладнання в довідник
+              </button>
+              <span class="field-hint">Власна назва замінить вибрану. Шаблони залишаться від вибраного обладнання.</span>
+            </div>
+          </div>
+          ${singleDictionaryFieldHtml('inventories')}
+        </div>
+      </section>
+
+      <section class="card form-section">
+        <div class="section-head">
+          <span class="section-num">3</span>
+          <div><h2>Несправність і виконані роботи</h2><p>Позначте потрібні варіанти або додайте свій текст</p></div>
+        </div>
+        <div id="template-groups" class="template-groups"></div>
+      </section>
+
+      <section class="card form-section">
+        <div class="section-head">
+          <span class="section-num">4</span>
+          <div><h2>Час і відповідальний</h2><p>Тривалість простою, час ремонту та прізвище</p></div>
+        </div>
+        <div class="field-grid">
+          ${durationFieldHtml('downtime', 'Простій', draft.downtimeSec)}
+          ${durationFieldHtml('workTime', 'Час виконання рем.', draft.workTimeSec)}
+          <div class="field span-2">
+            <label for="responsible">Відповідальний за виконані роботи</label>
+            <input class="input" type="text" id="responsible" data-field="responsible" maxlength="120"
+              value="${escapeAttr(draft.responsible)}" placeholder="Прізвище">
+            <span class="field-hint">Підставляється з налаштувань. У цьому записі прізвище можна змінити — історичні записи не змінюються.</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="form-footer">
+        <div class="form-footer-note">${icon('info')} Дані зберігаються лише на цьому комп’ютері.</div>
+        <div class="form-footer-actions">
+          <button type="button" class="btn btn-secondary" id="${editing ? 'cancel-edit' : 'reset-form'}">
+            ${editing ? 'Скасувати' : 'Очистити'}
+          </button>
+          <button type="submit" class="btn btn-primary btn-large">
+            ${icon('save')} ${escapeHtml(submitLabel)}
+          </button>
+        </div>
+      </div>
+    </form>
+  `;
+
+  mountAllCombos();
+  renderTemplateGroups();
+  setNumberBadge();
+  updateDateHint('brokenDate');
+  updateDateHint('repairDate');
+  refreshAllCustomButtons();
+  bindFormEvents(container, { editing, copying });
+  bindBeforeUnload();
+
+  if (options.focusEquipment) {
+    requestAnimationFrame(() => {
+      document.getElementById('equipment-input')?.focus();
+    });
+  }
+}
+
+function bindBeforeUnload() {
+  beforeUnloadHandler = (event) => {
+    if (!activeDirty) return;
+    event.preventDefault();
+    event.returnValue = '';
+  };
+  window.addEventListener('beforeunload', beforeUnloadHandler);
+}
+
+function bindFormEvents(container, { editing, copying }) {
+  const form = document.getElementById('entry-form');
+  if (!form) return;
+
+  form.addEventListener('input', (event) => {
+    const target = event.target;
+    if (!target) return;
+
+    if (target.matches('[data-field]')) {
+      const field = target.dataset.field;
+      if (field === 'brokenDate' || field === 'repairDate') {
+        draft[field] = target.value;
+        updateDateHint(field);
+        if (field === 'repairDate') setNumberBadge();
+        target.removeAttribute('aria-invalid');
+      } else if (field === 'responsible') {
+        draft.responsible = target.value;
+      }
+      markDirty();
+      clearFormAlert();
+      return;
+    }
+
+    if (target.matches('[data-custom-single]')) {
+      const key = target.dataset.customSingle;
+      if (key === 'equipment') draft.equipmentCustom = target.value;
+      else {
+        const config = SINGLE_FIELDS[key];
+        if (config) draft[config.customKey] = target.value;
+      }
+      refreshCustomSaveButton(key);
+      markDirty();
+      clearFormAlert();
+      return;
+    }
+
+    if (target.matches('[data-custom-template]')) {
+      const kind = target.dataset.customTemplate;
+      const config = TEMPLATE_KINDS[kind];
+      if (config) draft[config.customKey] = target.value;
+      refreshTemplateSaveButton(kind);
+      markDirty();
+      clearFormAlert();
+      return;
+    }
+
+    if (target.matches('[data-duration]')) {
+      const kind = target.dataset.duration;
+      updateDurationPreview(kind);
+      markDirty();
+      clearFormAlert();
+    }
+  });
+
+  form.addEventListener('change', (event) => {
+    const target = event.target;
+    if (!target) return;
+    if (target.matches('[data-field="brokenDate"], [data-field="repairDate"]')) {
+      const field = target.dataset.field;
+      draft[field] = target.value;
+      updateDateHint(field);
+      if (field === 'repairDate') setNumberBadge();
+      markDirty();
+    }
+    if (target.matches('[data-template-kind]')) {
+      const kind = target.dataset.templateKind;
+      const id = target.dataset.templateId;
+      const config = TEMPLATE_KINDS[kind];
+      const option = currentTemplateOptions[kind]?.find((item) => item.id === id);
+      const label = target.closest('.check-option');
+      if (!config || !option) return;
+      const list = draft[config.formKey] || [];
+      const exists = list.some((item) => item.id === id);
+      if (target.checked && !exists) {
+        list.push({ id, text: option.text });
+      } else if (!target.checked && exists) {
+        draft[config.formKey] = list.filter((item) => item.id !== id);
+      }
+      label?.classList.toggle('is-checked', target.checked);
+      markDirty();
+    }
+  });
+
+  form.addEventListener('click', async (event) => {
+    const closeSaved = event.target.closest('#saved-banner-close');
+    if (closeSaved) {
+      lastSavedMessage = '';
+      document.getElementById('saved-banner')?.remove();
+      return;
+    }
+
+    const templateButton = event.target.closest('[data-save-template]');
+    if (templateButton) {
+      event.preventDefault();
+      await saveTemplateToDictionary(templateButton.dataset.saveTemplate, templateButton);
+      return;
+    }
+
+    const customButton = event.target.closest('[data-save-custom]');
+    if (customButton) {
+      event.preventDefault();
+      await saveSingleToDictionary(customButton.dataset.saveCustom, customButton);
+      return;
+    }
+
+    const resetButton = event.target.closest('#reset-form');
+    if (resetButton) {
+      if (activeDirty) {
+        const confirmed = await confirmDialog({
+          title: 'Очистити форму?',
+          message: 'Усі введені, але ще не збережені дані буде втрачено.',
+          confirmLabel: 'Очистити',
+          danger: true
+        });
+        if (!confirmed) return;
+      }
+      renderEntryForm(container, { focusEquipment: true });
+      return;
+    }
+
+    const cancelButton = event.target.closest('#cancel-edit');
+    if (cancelButton) {
+      if (activeDirty) {
+        const confirmed = await confirmDialog({
+          title: 'Скасувати редагування?',
+          message: 'Незбережені зміни буде втрачено.',
+          confirmLabel: 'Скасувати зміни',
+          danger: true
+        });
+        if (!confirmed) return;
+      }
+      disposeEntryForm();
+      location.hash = '#/journal';
+    }
+  });
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    await saveEntry(container, { editing, copying });
+  });
+
+  form.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+}
+
+async function saveTemplateToDictionary(kind, button) {
+  const config = TEMPLATE_KINDS[kind];
+  const textarea = document.querySelector(`[data-custom-template="${kind}"]`);
+  const text = singleLine(textarea?.value || '');
+  if (!draft.equipmentId) {
+    toast('Спочатку виберіть обладнання з довідника.', 'warning');
+    return;
+  }
+  if (!text) {
+    toast('Введіть текст власного варіанта.', 'warning');
+    return;
+  }
+  setBusy(button, true, 'Збереження…');
+  try {
+    const existing = state.templates[kind].find(
+      (item) =>
+        item.equipmentId === draft.equipmentId &&
+        item.text.toLocaleLowerCase('uk') === text.toLocaleLowerCase('uk')
+    );
+    let item = existing;
+    if (!item) {
+      const now = new Date().toISOString();
+      item = {
+        id: uid(),
+        equipmentId: draft.equipmentId,
+        text,
+        archived: false,
+        createdAt: now,
+        updatedAt: now
+      };
+      await putRecord(config.store, item);
+      state.templates[kind].push(item);
+      toast('Варіант додано до довідника шаблонів.', 'success');
+    } else if (item.archived) {
+      item = { ...item, archived: false, updatedAt: new Date().toISOString() };
+      await putRecord(config.store, item);
+      const index = state.templates[kind].findIndex((row) => row.id === item.id);
+      if (index >= 0) state.templates[kind][index] = item;
+      toast('Варіант відновлено з архіву та вибрано.', 'success');
+    }
+    if (!draft[config.formKey].some((row) => row.id === item.id)) {
+      draft[config.formKey].push({ id: item.id, text: item.text });
+    }
+    draft[config.customKey] = '';
+    renderTemplateGroups();
+    markDirty();
+    window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
+  } catch (error) {
+    toast(error.message || 'Не вдалося зберегти варіант у довідник.', 'error');
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function saveSingleToDictionary(key, button) {
+  const isEquipment = key === 'equipment';
+  const config = isEquipment ? null : SINGLE_FIELDS[key];
+  const inputId = isEquipment ? 'equipment-custom' : config.customId;
+  const input = document.getElementById(inputId);
+  const text = singleLine(input?.value || '');
+  if (!text) {
+    toast('Введіть власне значення.', 'warning');
+    return;
+  }
+  setBusy(button, true, 'Збереження…');
+  try {
+    const stateKey = key;
+    const field = stateKey === 'inventories' ? 'value' : 'name';
+    const existing = state[stateKey].find(
+      (item) => singleLine(item[field] || item.name).toLocaleLowerCase('uk') === text.toLocaleLowerCase('uk')
+    );
+    let item = existing;
+    const now = new Date().toISOString();
+    if (!item) {
+      item = {
+        id: uid(),
+        [field]: text,
+        name: text,
+        archived: false,
+        isDefault: false,
+        createdAt: now,
+        updatedAt: now
+      };
+      await putRecord(isEquipment ? STORES.equipment : storeForStateKey(stateKey), item);
+      state[stateKey].push(item);
+      toast('Значення додано до довідника.', 'success');
+    } else if (item.archived) {
+      item = { ...item, archived: false, updatedAt: now };
+      await putRecord(isEquipment ? STORES.equipment : storeForStateKey(stateKey), item);
+      const index = state[stateKey].findIndex((row) => row.id === item.id);
+      if (index >= 0) state[stateKey][index] = item;
+      toast('Значення відновлено з архіву.', 'success');
+    }
+
+    if (isEquipment) {
+      const changed = draft.equipmentId !== item.id;
+      draft.equipmentId = item.id;
+      draft.equipmentName = item.name;
+      draft.equipmentCustom = '';
+      if (input) input.value = '';
+      if (changed) {
+        draft.faults = [];
+        draft.works = [];
+        draft.materials = [];
+        draft.notes = [];
+      }
+      mountEquipmentCombo();
+      renderTemplateGroups();
+    } else {
+      draft[config.draftKey] = item[field] || item.name;
+      draft[config.customKey] = '';
+      if (input) input.value = '';
+      mountDictionaryCombo(stateKey);
+    }
+    refreshCustomSaveButton(key);
+    markDirty();
+    window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
+  } catch (error) {
+    toast(error.message || 'Не вдалося зберегти значення в довідник.', 'error');
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+function storeForStateKey(stateKey) {
+  return {
+    equipment: STORES.equipment,
+    inventories: STORES.inventories,
+    locations: STORES.locations,
+    serviceTypes: STORES.serviceTypes
+  }[stateKey];
+}
+
+async function saveEntry(container, { editing, copying }) {
+  clearFormAlert();
+  const errors = [];
+
+  if (!isValidISODate(draft.brokenDate)) errors.push('Вкажіть правильну дату поломки.');
+  if (!isValidISODate(draft.repairDate)) errors.push('Вкажіть правильну дату ремонту.');
+
+  const equipmentCustom = singleLine(document.getElementById('equipment-custom')?.value || '');
+  const selectedEquipment = findEquipment(draft.equipmentId);
+  const equipmentName = equipmentCustom || singleLine(draft.equipmentName) || selectedEquipment?.name || '';
+  if (!equipmentName) errors.push('Вкажіть найменування обладнання.');
+
+  const durations = {};
+  for (const kind of ['downtime', 'workTime']) {
+    const parts = readDurationParts(kind);
+    const error = validateDurationParts(parts.hours, parts.minutes, parts.seconds);
+    if (error) errors.push(`${kind === 'downtime' ? 'Простій' : 'Час виконання'}: ${error}`);
+    else durations[kind] = secondsFromParts(parts.hours, parts.minutes, parts.seconds);
+  }
+
+  if (errors.length) {
+    showFormAlert(errors.join(' '));
+    if (!isValidISODate(draft.repairDate)) document.getElementById('repairDate')?.focus();
+    else if (!isValidISODate(draft.brokenDate)) document.getElementById('brokenDate')?.focus();
+    else if (!equipmentName) document.getElementById('equipment-input')?.focus();
+    return;
+  }
+
+  const inventoryCustom = singleLine(document.getElementById('inventory-custom')?.value || '');
+  const locationCustom = singleLine(document.getElementById('location-custom')?.value || '');
+  const serviceCustom = singleLine(document.getElementById('serviceType-custom')?.value || '');
+  const responsible = singleLine(document.getElementById('responsible')?.value || '');
+
+  const now = new Date().toISOString();
+  const entry = {
+    id: draft.id || uid(),
+    createdAt: draft.createdAt || now,
+    updatedAt: now,
+    brokenDate: draft.brokenDate,
+    repairDate: draft.repairDate,
+    equipmentId: draft.equipmentId || null,
+    equipmentName,
+    inventory: inventoryCustom || singleLine(draft.inventory),
+    location: locationCustom || singleLine(draft.location),
+    serviceType: serviceCustom || singleLine(draft.serviceType),
+    faults: draft.faults.map((item) => ({ id: item.id, text: singleLine(item.text) })).filter((item) => item.text),
+    faultCustom: cleanMultiline(document.getElementById('custom-fault')?.value || draft.faultCustom || ''),
+    works: draft.works.map((item) => ({ id: item.id, text: singleLine(item.text) })).filter((item) => item.text),
+    workCustom: cleanMultiline(document.getElementById('custom-work')?.value || draft.workCustom || ''),
+    materials: draft.materials.map((item) => ({ id: item.id, text: singleLine(item.text) })).filter((item) => item.text),
+    materialCustom: cleanMultiline(document.getElementById('custom-material')?.value || draft.materialCustom || ''),
+    notes: draft.notes.map((item) => ({ id: item.id, text: singleLine(item.text) })).filter((item) => item.text),
+    noteCustom: cleanMultiline(document.getElementById('custom-note')?.value || draft.noteCustom || ''),
+    responsible,
+    downtimeSec: durations.downtime,
+    workTimeSec: durations.workTime
+  };
+
+  const submitButton = document.querySelector('#entry-form button[type="submit"]');
+  setBusy(submitButton, true, 'Збереження…');
+  try {
+    await putRecord(STORES.entries, entry);
+    await loadState();
+    activeDirty = false;
+    window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
+    const sequence = buildSequenceMap(state.entries).get(entry.id) || 1;
+
+    if (editing || copying) {
+      toast(
+        copying
+          ? `Копію збережено як запис №${sequence} за ${displayDate(entry.repairDate)}.`
+          : `Зміни до запису №${sequence} збережено.`,
+        'success'
+      );
+      disposeEntryForm();
+      location.hash = '#/journal';
+      return;
+    }
+
+    const message = `Запис №${sequence} за ${displayDate(entry.repairDate)} збережено. Можна вносити наступний.`;
+    toast(message, 'success');
+    renderEntryForm(container, {
+      savedMessage: message,
+      focusEquipment: true
+    });
+  } catch (error) {
+    showFormAlert(error.message || 'Не вдалося зберегти запис. Спробуйте ще раз.');
+    toast('Запис не збережено. Дані у формі залишилися.', 'error');
+  } finally {
+    setBusy(submitButton, false);
+  }
+}

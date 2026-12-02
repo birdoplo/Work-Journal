@@ -1,0 +1,993 @@
+// Налаштування: назви стовпчиків, відповідальний, довідники, шаблони,
+// стан локального сховища.
+
+import {
+  APP_VERSION,
+  BACKUP_REMINDER_DAYS,
+  COLUMNS,
+  DB_VERSION,
+  DEFAULT_COLUMN_LABELS,
+  DICTIONARY_CONFIG,
+  SETTINGS_KEYS,
+  STORES,
+  TEMPLATE_KINDS,
+  TEMPLATE_KIND_ORDER
+} from './constants.js';
+import {
+  getStorageStatus,
+  putMany,
+  putRecord,
+  requestPersistentStorage,
+  saveSetting
+} from './db.js';
+import {
+  state,
+  loadState,
+  activeItems,
+  archivedItems,
+  defaultItem,
+  normalizeColumnLabels
+} from './state.js';
+import {
+  compareText,
+  daysSince,
+  escapeAttr,
+  escapeHtml,
+  formatBytes,
+  formatDateTime,
+  formatNumber,
+  pluralize,
+  singleLine,
+  sortBy
+} from './util.js';
+import { confirmDialog, icon, setBusy, toast } from './ui.js';
+
+const SETTINGS_SECTIONS = [
+  { id: 'columns', label: 'Стовпчики', icon: 'excel' },
+  { id: 'responsible', label: 'Відповідальний', icon: 'edit' },
+  { id: 'equipment', label: 'Обладнання', icon: 'settings' },
+  { id: 'inventories', label: 'Інвентарні номери', icon: 'list' },
+  { id: 'locations', label: 'Локації', icon: 'journal' },
+  { id: 'serviceTypes', label: 'Види обслуговування', icon: 'backup' },
+  { id: 'templates', label: 'Шаблони', icon: 'copy' },
+  { id: 'storage', label: 'Сховище', icon: 'backup' }
+];
+
+let dictionarySearch = {
+  equipment: '',
+  inventories: '',
+  locations: '',
+  serviceTypes: ''
+};
+let editingDictionary = { key: null, id: null };
+let templateEquipmentId = null;
+let templateKind = 'fault';
+let editingTemplateId = null;
+let templateSearch = '';
+
+function settingsTitle(section) {
+  return SETTINGS_SECTIONS.find((item) => item.id === section)?.label || 'Налаштування';
+}
+
+export function renderSettings(container, section = 'columns') {
+  const valid = SETTINGS_SECTIONS.some((item) => item.id === section);
+  if (!valid) {
+    location.hash = '#/settings/columns';
+    return;
+  }
+
+  const nav = SETTINGS_SECTIONS.map((item, index) => {
+    const previous = SETTINGS_SECTIONS[index - 1];
+    const divider =
+      previous && (item.id === 'equipment' || item.id === 'templates' || item.id === 'storage')
+        ? '<div class="settings-nav-divider" aria-hidden="true"></div>'
+        : '';
+    return `${divider}
+      <a class="settings-nav-link${item.id === section ? ' is-active' : ''}" href="#/settings/${item.id}">
+        ${icon(item.icon)}<span>${escapeHtml(item.label)}</span>
+      </a>`;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Налаштування програми</div>
+        <h1>${escapeHtml(settingsTitle(section))}</h1>
+        <p class="page-subtitle">Довідники та шаблони зберігаються локально. Історичні записи не змінюються при редагуванні довідників.</p>
+      </div>
+      <a class="btn btn-secondary" href="#/backup">${icon('backup')} Резервні копії</a>
+    </div>
+    <div class="settings-layout">
+      <nav class="settings-nav" aria-label="Розділи налаштувань">${nav}</nav>
+      <div class="settings-pane" id="settings-pane"></div>
+    </div>
+  `;
+
+  renderPane(section);
+}
+
+function renderPane(section) {
+  const current = document.getElementById('settings-pane');
+  if (!current) return;
+  // Замінюємо контейнер, щоб обробники попереднього розділу не
+  // накопичувалися після кожного перерендеру.
+  const pane = document.createElement('div');
+  pane.className = current.className;
+  pane.id = 'settings-pane';
+  current.replaceWith(pane);
+  if (section === 'columns') renderColumnsPane(pane);
+  else if (section === 'responsible') renderResponsiblePane(pane);
+  else if (section === 'templates') renderTemplatesPane(pane);
+  else if (section === 'storage') renderStoragePane(pane);
+  else if (DICTIONARY_CONFIG[section]) renderDictionaryPane(pane, section);
+}
+
+// ---------------------------------------------------------------------------
+// Стовпчики
+// ---------------------------------------------------------------------------
+
+function renderColumnsPane(pane) {
+  const labels = state.columns;
+  pane.innerHTML = `
+    <section class="card settings-card">
+      <div class="settings-section-head">
+        <div>
+          <h2>Назви стовпчиків</h2>
+          <p>Заголовки можна змінювати. Порядок 14 колонок фіксований, щоб експорт у Excel завжди збігався з журналом.</p>
+        </div>
+        <span class="badge badge-info">14 колонок</span>
+      </div>
+      <form id="columns-form">
+        <div class="column-list">
+          ${COLUMNS.map(
+            (column, index) => `
+            <div class="column-row">
+              <span class="column-index">${index + 1}</span>
+              <div class="field">
+                <label for="column-label-${index}">${escapeHtml(column.defaultLabel)}</label>
+                <input class="input" id="column-label-${index}" data-column-index="${index}"
+                  maxlength="120" value="${escapeAttr(labels[index])}" autocomplete="off">
+              </div>
+              <code class="column-key" title="Внутрішній ключ поля">${escapeHtml(column.key)}</code>
+            </div>`
+          ).join('')}
+        </div>
+        <div id="columns-alert"></div>
+        <div class="settings-actions">
+          <button type="submit" class="btn btn-primary">${icon('save')} Зберегти назви</button>
+          <button type="button" class="btn btn-secondary" id="columns-reset">Скинути до стандартних</button>
+        </div>
+      </form>
+    </section>
+  `;
+
+  const form = document.getElementById('columns-form');
+  const alertBox = document.getElementById('columns-alert');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const values = COLUMNS.map((_, index) => singleLine(document.getElementById(`column-label-${index}`).value));
+    if (values.some((value) => !value)) {
+      alertBox.innerHTML = `<div class="alert alert-error">${icon('alert')}<div>Усі 14 назв мають бути заповнені.</div></div>`;
+      return;
+    }
+    const normalized = values.map((value) => value.toLocaleLowerCase('uk'));
+    if (new Set(normalized).size !== normalized.length) {
+      alertBox.innerHTML = `<div class="alert alert-error">${icon('alert')}<div>Назви стовпчиків не повинні повторюватися.</div></div>`;
+      return;
+    }
+    const button = form.querySelector('button[type="submit"]');
+    setBusy(button, true);
+    try {
+      await saveSetting(SETTINGS_KEYS.columns, values);
+      state.settings.columns = values;
+      state.columns = normalizeColumnLabels(values);
+      toast('Назви стовпчиків збережено.', 'success');
+      renderPane('columns');
+    } catch (error) {
+      alertBox.innerHTML = `<div class="alert alert-error">${icon('alert')}<div>${escapeHtml(error.message || 'Не вдалося зберегти назви.')}</div></div>`;
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+  document.getElementById('columns-reset').addEventListener('click', async () => {
+    const confirmed = await confirmDialog({
+      title: 'Скинути назви стовпчиків?',
+      message: 'Буде повернуто стандартні назви з технічного завдання. Дані журналу не зміняться.',
+      confirmLabel: 'Скинути назви'
+    });
+    if (!confirmed) return;
+    try {
+      await saveSetting(SETTINGS_KEYS.columns, [...DEFAULT_COLUMN_LABELS]);
+      state.settings.columns = [...DEFAULT_COLUMN_LABELS];
+      state.columns = normalizeColumnLabels(DEFAULT_COLUMN_LABELS);
+      toast('Стандартні назви відновлено.', 'success');
+      renderPane('columns');
+    } catch (error) {
+      toast(error.message || 'Не вдалося скинути назви.', 'error');
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Відповідальний
+// ---------------------------------------------------------------------------
+
+function renderResponsiblePane(pane) {
+  const current = singleLine(state.settings.responsibleName ?? '');
+  pane.innerHTML = `
+    <section class="card settings-card">
+      <div class="settings-section-head">
+        <div>
+          <h2>Прізвище відповідального</h2>
+          <p>Це прізвище автоматично підставляється у кожен новий запис. У вже створених записах зберігається те прізвище, яке було на момент створення.</p>
+        </div>
+      </div>
+      <form id="responsible-form" class="narrow-form">
+        <div class="field">
+          <label for="responsible-name">Прізвище</label>
+          <input class="input" type="text" id="responsible-name" maxlength="120"
+            value="${escapeAttr(current)}" placeholder="Наприклад: Іваненко" autocomplete="off">
+          <span class="field-hint">Використовується лише одне прізвище. Список працівників не створюється.</span>
+        </div>
+        <div id="responsible-alert"></div>
+        <div class="settings-actions">
+          <button type="submit" class="btn btn-primary">${icon('save')} Зберегти прізвище</button>
+        </div>
+      </form>
+    </section>
+  `;
+
+  const form = document.getElementById('responsible-form');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const value = singleLine(document.getElementById('responsible-name').value);
+    const button = form.querySelector('button[type="submit"]');
+    setBusy(button, true);
+    try {
+      await saveSetting(SETTINGS_KEYS.responsibleName, value);
+      state.settings.responsibleName = value;
+      toast(value ? `Відповідального збережено: ${value}.` : 'Прізвище очищено.', 'success');
+      renderPane('responsible');
+    } catch (error) {
+      document.getElementById('responsible-alert').innerHTML = `<div class="alert alert-error">${icon('alert')}<div>${escapeHtml(error.message || 'Не вдалося зберегти прізвище.')}</div></div>`;
+    } finally {
+      setBusy(button, false);
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Довідники
+// ---------------------------------------------------------------------------
+
+function dictionaryItemName(config, item) {
+  return singleLine(item[config.field] || item.name || '');
+}
+
+function dictionaryRowHtml(config, item, isArchived) {
+  const isEditing = editingDictionary.key === config.stateKey && editingDictionary.id === item.id;
+  const name = dictionaryItemName(config, item);
+  return `
+    <div class="dictionary-row${isArchived ? ' is-archived' : ''}" data-search-name="${escapeAttr(name.toLocaleLowerCase('uk'))}">
+      ${
+        isEditing
+          ? `<input class="input dictionary-edit-input" data-edit-input data-id="${escapeAttr(item.id)}"
+              maxlength="300" value="${escapeAttr(name)}" aria-label="Нова назва">`
+          : `<div class="dictionary-name">
+              <span>${escapeHtml(name)}</span>
+              ${item.isDefault && !isArchived ? '<span class="badge badge-success">за замовчуванням</span>' : ''}
+              ${isArchived ? '<span class="badge badge-muted">архів</span>' : ''}
+            </div>`
+      }
+      <div class="dictionary-actions">
+        ${
+          isEditing
+            ? `<button type="button" class="icon-button icon-button-success" data-action="save-edit" data-id="${escapeAttr(item.id)}" title="Зберегти" aria-label="Зберегти">${icon('check')}</button>
+               <button type="button" class="icon-button" data-action="cancel-edit" title="Скасувати" aria-label="Скасувати">${icon('close')}</button>`
+            : `${
+                config.hasDefault && !isArchived
+                  ? `<button type="button" class="icon-button${item.isDefault ? ' is-default' : ''}" data-action="default" data-id="${escapeAttr(item.id)}"
+                      title="${item.isDefault ? 'Значення за замовчуванням' : 'Зробити за замовчуванням'}"
+                      aria-label="${item.isDefault ? 'Значення за замовчуванням' : 'Зробити за замовчуванням'}" aria-pressed="${item.isDefault ? 'true' : 'false'}">${icon(item.isDefault ? 'starFilled' : 'star')}</button>`
+                  : ''
+              }
+              ${
+                isArchived
+                  ? `<button type="button" class="icon-button" data-action="restore" data-id="${escapeAttr(item.id)}" title="Відновити" aria-label="Відновити">${icon('restore')}</button>`
+                  : `<button type="button" class="icon-button" data-action="edit" data-id="${escapeAttr(item.id)}" title="Перейменувати" aria-label="Перейменувати">${icon('edit')}</button>
+                     <button type="button" class="icon-button icon-button-danger" data-action="archive" data-id="${escapeAttr(item.id)}" title="Архівувати" aria-label="Архівувати">${icon('archive')}</button>`
+              }`
+        }
+      </div>
+    </div>
+  `;
+}
+
+function applyDictionaryFilter() {
+  const config = DICTIONARY_CONFIG[document.getElementById('dictionary-pane')?.dataset.key];
+  if (!config) return;
+  const input = document.getElementById('dictionary-search');
+  const needle = singleLine(input?.value || '').toLocaleLowerCase('uk');
+  const rows = [...document.querySelectorAll('#settings-pane .dictionary-row')];
+  let visible = 0;
+  for (const row of rows) {
+    const matches = !needle || row.dataset.searchName.includes(needle);
+    row.hidden = !matches;
+    if (matches) visible += 1;
+  }
+  const empty = document.getElementById('dictionary-no-results');
+  if (empty) empty.hidden = visible > 0;
+  const archive = document.getElementById('dictionary-archive');
+  if (archive && needle) {
+    const archivedVisible = [...archive.querySelectorAll('.dictionary-row')].some((row) => !row.hidden);
+    if (archivedVisible) archive.open = true;
+  }
+}
+
+function renderDictionaryPane(pane, configKey) {
+  const config = DICTIONARY_CONFIG[configKey];
+  const active = activeItems(config.stateKey);
+  const archived = archivedItems(config.stateKey);
+  const search = dictionarySearch[configKey] || '';
+  const currentDefault = defaultItem(config.stateKey);
+
+  pane.innerHTML = `
+    <section class="card settings-card" id="dictionary-pane" data-key="${configKey}">
+      <div class="settings-section-head">
+        <div>
+          <h2>${escapeHtml(config.title)}</h2>
+          <p>${
+            configKey === 'equipment'
+              ? 'Назви обладнання використовуються у формі та для прив’язки шаблонів. Перейменування не змінює історичні записи.'
+              : configKey === 'inventories'
+                ? 'Інвентарні номери зберігаються як текст, тому провідні нулі не втрачаються.'
+                : config.hasDefault
+                  ? 'Можна визначити одне значення за замовчуванням — воно підставлятиметься у нові записи.'
+                  : 'Довідник використовується для швидкого вибору у формі.'
+          }</p>
+        </div>
+        <span class="badge badge-info">${formatNumber(active.length)} активних</span>
+      </div>
+
+      <form id="dictionary-add-form" class="add-row">
+        <div class="field">
+          <label for="dictionary-add-input">Додати ${escapeHtml(config.singular)}</label>
+          <input class="input" type="text" id="dictionary-add-input" maxlength="300"
+            placeholder="${escapeAttr(config.placeholder)}" autocomplete="off" aria-label="Додати ${escapeAttr(config.singular)}">
+        </div>
+        <button type="submit" class="btn btn-primary">${icon('plus')} Додати</button>
+      </form>
+      <div id="dictionary-alert"></div>
+
+      <div class="list-toolbar">
+        <div class="search-field">
+          ${icon('search')}
+          <input class="input" type="search" id="dictionary-search" placeholder="Пошук у довіднику…"
+            value="${escapeAttr(search)}" autocomplete="off" aria-label="Пошук у довіднику">
+        </div>
+        <span class="field-hint">${
+          currentDefault ? `За замовчуванням: ${escapeHtml(dictionaryItemName(config, currentDefault))}` : 'Значення за замовчуванням не вибрано'
+        }</span>
+      </div>
+
+      <div class="dictionary-list">
+        ${
+          active.length
+            ? active.map((item) => dictionaryRowHtml(config, item, false)).join('')
+            : `<div class="empty-inline">${icon('info')} Активних значень ще немає. Додайте перше.</div>`
+        }
+      </div>
+      <div class="empty-inline" id="dictionary-no-results" hidden>Нічого не знайдено.</div>
+
+      <details class="archive-box" id="dictionary-archive" ${archived.length ? '' : 'hidden'}>
+        <summary>Архів (${formatNumber(archived.length)})</summary>
+        <p class="field-hint">Архівні значення не показуються у формі, але залишаються доступними в історичних записах.</p>
+        <div class="dictionary-list">
+          ${archived.map((item) => dictionaryRowHtml(config, item, true)).join('')}
+        </div>
+      </details>
+    </section>
+  `;
+
+  const addForm = document.getElementById('dictionary-add-form');
+  const addInput = document.getElementById('dictionary-add-input');
+  const alertBox = document.getElementById('dictionary-alert');
+  const searchInput = document.getElementById('dictionary-search');
+  const searchTimer = () => {
+    dictionarySearch[configKey] = searchInput.value;
+    applyDictionaryFilter();
+  };
+  searchInput.addEventListener('input', searchTimer);
+
+  addForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = singleLine(addInput.value);
+    if (!text) {
+      addInput.focus();
+      return;
+    }
+    const duplicate = state[config.stateKey].find(
+      (item) => dictionaryItemName(config, item).toLocaleLowerCase('uk') === text.toLocaleLowerCase('uk')
+    );
+    if (duplicate) {
+      alertBox.innerHTML = `<div class="alert alert-warning">${icon('alert')}<div>${
+        duplicate.archived
+          ? 'Таке значення вже є в архіві. Відкрийте «Архів» нижче та відновіть його.'
+          : 'Таке значення вже є в довіднику.'
+      }</div></div>`;
+      return;
+    }
+    const button = addForm.querySelector('button[type="submit"]');
+    setBusy(button, true, 'Додавання…');
+    try {
+      const now = new Date().toISOString();
+      const item = {
+        id: crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        [config.field]: text,
+        name: text,
+        archived: false,
+        isDefault: false,
+        createdAt: now,
+        updatedAt: now
+      };
+      await putRecord(config.store, item);
+      state[config.stateKey].push(item);
+      toast(`${config.title}: додано «${text}».`, 'success');
+      editingDictionary = { key: null, id: null };
+      dictionarySearch[configKey] = '';
+      renderPane(configKey);
+    } catch (error) {
+      alertBox.innerHTML = `<div class="alert alert-error">${icon('alert')}<div>${escapeHtml(error.message || 'Не вдалося додати значення.')}</div></div>`;
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+  pane.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const id = button.dataset.id;
+    const action = button.dataset.action;
+    const item = state[config.stateKey].find((row) => row.id === id);
+    if (!item) return;
+
+    if (action === 'edit') {
+      editingDictionary = { key: config.stateKey, id };
+      renderPane(configKey);
+      requestAnimationFrame(() => {
+        const input = document.querySelector('[data-edit-input]');
+        input?.focus();
+        input?.select();
+      });
+      return;
+    }
+    if (action === 'cancel-edit') {
+      editingDictionary = { key: null, id: null };
+      renderPane(configKey);
+      return;
+    }
+    if (action === 'save-edit') {
+      const input = document.querySelector('[data-edit-input]');
+      const text = singleLine(input?.value || '');
+      if (!text) {
+        toast('Назва не може бути порожньою.', 'warning');
+        input?.focus();
+        return;
+      }
+      const duplicate = state[config.stateKey].find(
+        (row) =>
+          row.id !== id &&
+          dictionaryItemName(config, row).toLocaleLowerCase('uk') === text.toLocaleLowerCase('uk')
+      );
+      if (duplicate) {
+        toast('Таке значення вже є в довіднику.', 'warning');
+        input?.focus();
+        return;
+      }
+      setBusy(button, true, '…');
+      try {
+        const updated = { ...item, [config.field]: text, name: text, updatedAt: new Date().toISOString() };
+        await putRecord(config.store, updated);
+        const index = state[config.stateKey].findIndex((row) => row.id === id);
+        if (index >= 0) state[config.stateKey][index] = updated;
+        editingDictionary = { key: null, id: null };
+        toast('Назву збережено. Історичні записи не змінилися.', 'success');
+        renderPane(configKey);
+      } catch (error) {
+        toast(error.message || 'Не вдалося зберегти назву.', 'error');
+      } finally {
+        setBusy(button, false);
+      }
+      return;
+    }
+    if (action === 'archive') {
+      const name = dictionaryItemName(config, item);
+      const confirmed = await confirmDialog({
+        title: 'Архівувати значення?',
+        message: `«${name}» зникне зі списку у формі, але залишиться в історичних записах. Відновити можна в архіві.`,
+        confirmLabel: 'Архівувати',
+        cancelLabel: 'Залишити',
+        danger: true
+      });
+      if (!confirmed) return;
+      try {
+        const updated = { ...item, archived: true, isDefault: false, updatedAt: new Date().toISOString() };
+        await putRecord(config.store, updated);
+        const index = state[config.stateKey].findIndex((row) => row.id === id);
+        if (index >= 0) state[config.stateKey][index] = updated;
+        toast('Значення переміщено в архів.', 'success');
+        renderPane(configKey);
+      } catch (error) {
+        toast(error.message || 'Не вдалося архівувати значення.', 'error');
+      }
+      return;
+    }
+    if (action === 'restore') {
+      try {
+        const updated = { ...item, archived: false, updatedAt: new Date().toISOString() };
+        await putRecord(config.store, updated);
+        const index = state[config.stateKey].findIndex((row) => row.id === id);
+        if (index >= 0) state[config.stateKey][index] = updated;
+        toast('Значення відновлено з архіву.', 'success');
+        renderPane(configKey);
+      } catch (error) {
+        toast(error.message || 'Не вдалося відновити значення.', 'error');
+      }
+      return;
+    }
+    if (action === 'default') {
+      try {
+        const updatedRows = state[config.stateKey].map((row) => ({
+          ...row,
+          isDefault: row.id === id && !row.archived
+        }));
+        await putMany(config.store, updatedRows);
+        state[config.stateKey] = updatedRows;
+        toast(`За замовчуванням: «${dictionaryItemName(config, item)}».`, 'success');
+        renderPane(configKey);
+      } catch (error) {
+        toast(error.message || 'Не вдалося змінити значення за замовчуванням.', 'error');
+      }
+    }
+  });
+
+  pane.addEventListener('keydown', (event) => {
+    if (!event.target.matches('[data-edit-input]')) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      pane.querySelector('[data-action="save-edit"]')?.click();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      editingDictionary = { key: null, id: null };
+      renderPane(configKey);
+    }
+  });
+
+  applyDictionaryFilter();
+}
+
+// ---------------------------------------------------------------------------
+// Шаблони
+// ---------------------------------------------------------------------------
+
+function ensureTemplateEquipment() {
+  const all = sortBy(state.equipment, (item) => item.name);
+  if (!all.length) return null;
+  if (templateEquipmentId && all.some((item) => item.id === templateEquipmentId)) {
+    return templateEquipmentId;
+  }
+  const active = all.find((item) => !item.archived) || all[0];
+  templateEquipmentId = active.id;
+  return templateEquipmentId;
+}
+
+function renderTemplatesPane(pane) {
+  const equipmentId = ensureTemplateEquipment();
+  if (!equipmentId) {
+    pane.innerHTML = `
+      <section class="card settings-card empty-state">
+        <div class="empty-icon">${icon('settings')}</div>
+        <h2>Спочатку додайте обладнання</h2>
+        <p>Шаблони несправностей, робіт, матеріалів і приміток прив’язуються до конкретного обладнання.</p>
+        <a class="btn btn-primary" href="#/settings/equipment">${icon('plus')} Перейти до обладнання</a>
+      </section>
+    `;
+    return;
+  }
+  const equipment = state.equipment.find((item) => item.id === equipmentId);
+  const equipmentOptions = sortBy(state.equipment, (item) => item.name)
+    .map(
+      (item) =>
+        `<option value="${escapeAttr(item.id)}" ${item.id === equipmentId ? 'selected' : ''}>${escapeHtml(item.name)}${item.archived ? ' (архів)' : ''}</option>`
+    )
+    .join('');
+  const kindConfig = TEMPLATE_KINDS[templateKind];
+  const allTemplates = state.templates[templateKind] || [];
+  const active = allTemplates
+    .filter((item) => item.equipmentId === equipmentId && !item.archived)
+    .sort((a, b) => compareText(a.text, b.text));
+  const archived = allTemplates
+    .filter((item) => item.equipmentId === equipmentId && item.archived)
+    .sort((a, b) => compareText(a.text, b.text));
+
+  const tabs = TEMPLATE_KIND_ORDER.map((kind) => {
+    const count = (state.templates[kind] || []).filter(
+      (item) => item.equipmentId === equipmentId && !item.archived
+    ).length;
+    return `<button type="button" class="tab-button${kind === templateKind ? ' is-active' : ''}" data-template-tab="${kind}">
+      ${escapeHtml(TEMPLATE_KINDS[kind].short)} <span class="tab-count">${count}</span>
+    </button>`;
+  }).join('');
+
+  pane.innerHTML = `
+    <section class="card settings-card" id="templates-pane">
+      <div class="settings-section-head">
+        <div>
+          <h2>Шаблони для обладнання</h2>
+          <p>Готові варіанти для полів «Опис несправності», «Перелік виконаних робіт», «Матеріали» та «Примітки». Вони прив’язані до обладнання.</p>
+        </div>
+        <span class="badge ${equipment.archived ? 'badge-muted' : 'badge-success'}">${equipment.archived ? 'обладнання в архіві' : 'активне обладнання'}</span>
+      </div>
+
+      <div class="template-equipment-select">
+        <label for="template-equipment">Обладнання</label>
+        <select class="input" id="template-equipment">${equipmentOptions}</select>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Тип шаблонів">${tabs}</div>
+
+      <form id="template-add-form" class="add-row">
+        <div class="field">
+          <label for="template-add-input">Додати ${escapeHtml(kindConfig.singular)}</label>
+          <input class="input" type="text" id="template-add-input" maxlength="500"
+            placeholder="Текст готового варіанта" autocomplete="off" aria-label="Додати ${escapeAttr(kindConfig.singular)}">
+        </div>
+        <button type="submit" class="btn btn-primary">${icon('plus')} Додати</button>
+      </form>
+      <div id="template-alert"></div>
+
+      <div class="list-toolbar">
+        <div class="search-field">
+          ${icon('search')}
+          <input class="input" type="search" id="template-search" placeholder="Пошук шаблонів…"
+            value="${escapeAttr(templateSearch)}" autocomplete="off" aria-label="Пошук шаблонів">
+        </div>
+        <span class="field-hint">${active.length} активних · ${archived.length} в архіві</span>
+      </div>
+
+      <div class="dictionary-list">
+        ${
+          active.length
+            ? active.map((item) => templateRowHtml(item)).join('')
+            : `<div class="empty-inline">${icon('info')} Для цього обладнання ще немає шаблонів цього типу.</div>`
+        }
+      </div>
+      <div class="empty-inline" id="template-no-results" hidden>Нічого не знайдено.</div>
+
+      <details class="archive-box" ${archived.length ? '' : 'hidden'}>
+        <summary>Архів (${archived.length})</summary>
+        <div class="dictionary-list">
+          ${archived.map((item) => templateRowHtml(item)).join('')}
+        </div>
+      </details>
+    </section>
+  `;
+
+  document.getElementById('template-equipment').addEventListener('change', (event) => {
+    templateEquipmentId = event.target.value;
+    editingTemplateId = null;
+    templateSearch = '';
+    renderPane('templates');
+  });
+
+  pane.querySelectorAll('[data-template-tab]').forEach((button) => {
+    button.addEventListener('click', () => {
+      templateKind = button.dataset.templateTab;
+      editingTemplateId = null;
+      templateSearch = '';
+      renderPane('templates');
+    });
+  });
+
+  const addForm = document.getElementById('template-add-form');
+  const addInput = document.getElementById('template-add-input');
+  const alertBox = document.getElementById('template-alert');
+  addForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = singleLine(addInput.value);
+    if (!text) {
+      addInput.focus();
+      return;
+    }
+    const duplicate = state.templates[templateKind].find(
+      (item) =>
+        item.equipmentId === equipmentId &&
+        item.text.toLocaleLowerCase('uk') === text.toLocaleLowerCase('uk')
+    );
+    if (duplicate) {
+      alertBox.innerHTML = `<div class="alert alert-warning">${icon('alert')}<div>${
+        duplicate.archived ? 'Такий шаблон уже є в архіві — відновіть його нижче.' : 'Такий шаблон уже є.'
+      }</div></div>`;
+      return;
+    }
+    const button = addForm.querySelector('button[type="submit"]');
+    setBusy(button, true, 'Додавання…');
+    try {
+      const now = new Date().toISOString();
+      const item = {
+        id: crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        equipmentId,
+        text,
+        archived: false,
+        createdAt: now,
+        updatedAt: now
+      };
+      await putRecord(kindConfig.store, item);
+      state.templates[templateKind].push(item);
+      toast('Шаблон додано.', 'success');
+      templateSearch = '';
+      renderPane('templates');
+    } catch (error) {
+      alertBox.innerHTML = `<div class="alert alert-error">${icon('alert')}<div>${escapeHtml(error.message || 'Не вдалося додати шаблон.')}</div></div>`;
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+  const searchInput = document.getElementById('template-search');
+  searchInput.addEventListener('input', () => {
+    templateSearch = searchInput.value;
+    applyTemplateFilter();
+  });
+
+  pane.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-template-action]');
+    if (!button) return;
+    const id = button.dataset.id;
+    const action = button.dataset.templateAction;
+    const item = state.templates[templateKind].find((row) => row.id === id);
+    if (!item) return;
+
+    if (action === 'edit') {
+      editingTemplateId = id;
+      renderPane('templates');
+      requestAnimationFrame(() => {
+        const input = document.querySelector('[data-template-edit-input]');
+        input?.focus();
+        input?.select();
+      });
+      return;
+    }
+    if (action === 'cancel-edit') {
+      editingTemplateId = null;
+      renderPane('templates');
+      return;
+    }
+    if (action === 'save-edit') {
+      const input = document.querySelector('[data-template-edit-input]');
+      const text = singleLine(input?.value || '');
+      if (!text) {
+        toast('Текст шаблону не може бути порожнім.', 'warning');
+        input?.focus();
+        return;
+      }
+      const duplicate = state.templates[templateKind].find(
+        (row) =>
+          row.id !== id &&
+          row.equipmentId === equipmentId &&
+          row.text.toLocaleLowerCase('uk') === text.toLocaleLowerCase('uk')
+      );
+      if (duplicate) {
+        toast('Такий шаблон уже є.', 'warning');
+        input?.focus();
+        return;
+      }
+      setBusy(button, true, '…');
+      try {
+        const updated = { ...item, text, updatedAt: new Date().toISOString() };
+        await putRecord(kindConfig.store, updated);
+        const index = state.templates[templateKind].findIndex((row) => row.id === id);
+        if (index >= 0) state.templates[templateKind][index] = updated;
+        editingTemplateId = null;
+        toast('Шаблон збережено. Історичні записи не змінилися.', 'success');
+        renderPane('templates');
+      } catch (error) {
+        toast(error.message || 'Не вдалося зберегти шаблон.', 'error');
+      } finally {
+        setBusy(button, false);
+      }
+      return;
+    }
+    if (action === 'archive') {
+      try {
+        const updated = { ...item, archived: true, updatedAt: new Date().toISOString() };
+        await putRecord(kindConfig.store, updated);
+        const index = state.templates[templateKind].findIndex((row) => row.id === id);
+        if (index >= 0) state.templates[templateKind][index] = updated;
+        toast('Шаблон переміщено в архів.', 'success');
+        renderPane('templates');
+      } catch (error) {
+        toast(error.message || 'Не вдалося архівувати шаблон.', 'error');
+      }
+      return;
+    }
+    if (action === 'restore') {
+      try {
+        const updated = { ...item, archived: false, updatedAt: new Date().toISOString() };
+        await putRecord(kindConfig.store, updated);
+        const index = state.templates[templateKind].findIndex((row) => row.id === id);
+        if (index >= 0) state.templates[templateKind][index] = updated;
+        toast('Шаблон відновлено.', 'success');
+        renderPane('templates');
+      } catch (error) {
+        toast(error.message || 'Не вдалося відновити шаблон.', 'error');
+      }
+    }
+  });
+
+  pane.addEventListener('keydown', (event) => {
+    if (!event.target.matches('[data-template-edit-input]')) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      pane.querySelector('[data-template-action="save-edit"]')?.click();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      editingTemplateId = null;
+      renderPane('templates');
+    }
+  });
+
+  applyTemplateFilter();
+}
+
+function templateRowHtml(item) {
+  const isEditing = editingTemplateId === item.id;
+  return `
+    <div class="dictionary-row${item.archived ? ' is-archived' : ''}" data-template-name="${escapeAttr(item.text.toLocaleLowerCase('uk'))}">
+      ${
+        isEditing
+          ? `<input class="input dictionary-edit-input" data-template-edit-input data-id="${escapeAttr(item.id)}"
+              maxlength="500" value="${escapeAttr(item.text)}" aria-label="Текст шаблону">`
+          : `<div class="dictionary-name"><span>${escapeHtml(item.text)}</span>${item.archived ? '<span class="badge badge-muted">архів</span>' : ''}</div>`
+      }
+      <div class="dictionary-actions">
+        ${
+          isEditing
+            ? `<button type="button" class="icon-button icon-button-success" data-template-action="save-edit" data-id="${escapeAttr(item.id)}" title="Зберегти" aria-label="Зберегти">${icon('check')}</button>
+               <button type="button" class="icon-button" data-template-action="cancel-edit" title="Скасувати" aria-label="Скасувати">${icon('close')}</button>`
+            : item.archived
+              ? `<button type="button" class="icon-button" data-template-action="restore" data-id="${escapeAttr(item.id)}" title="Відновити" aria-label="Відновити">${icon('restore')}</button>`
+              : `<button type="button" class="icon-button" data-template-action="edit" data-id="${escapeAttr(item.id)}" title="Редагувати" aria-label="Редагувати">${icon('edit')}</button>
+                 <button type="button" class="icon-button icon-button-danger" data-template-action="archive" data-id="${escapeAttr(item.id)}" title="Архівувати" aria-label="Архівувати">${icon('archive')}</button>`
+        }
+      </div>
+    </div>
+  `;
+}
+
+function applyTemplateFilter() {
+  const needle = singleLine(templateSearch).toLocaleLowerCase('uk');
+  const rows = [...document.querySelectorAll('#settings-pane [data-template-name]')];
+  let visible = 0;
+  for (const row of rows) {
+    const matches = !needle || row.dataset.templateName.includes(needle);
+    row.hidden = !matches;
+    if (matches) visible += 1;
+  }
+  const empty = document.getElementById('template-no-results');
+  if (empty) empty.hidden = visible > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Сховище
+// ---------------------------------------------------------------------------
+
+function renderStoragePane(pane) {
+  pane.innerHTML = `
+    <section class="card settings-card">
+      <div class="settings-section-head">
+        <div>
+          <h2>Локальне сховище</h2>
+          <p>Журнал зберігається в IndexedDB цього браузера. Дані не надсилаються в інтернет.</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-small" id="storage-refresh">Оновити</button>
+      </div>
+      <div id="storage-content"><div class="empty-inline">Перевірка сховища…</div></div>
+    </section>
+  `;
+  document.getElementById('storage-refresh').addEventListener('click', () => loadStorageContent());
+  loadStorageContent();
+}
+
+async function loadStorageContent() {
+  const content = document.getElementById('storage-content');
+  if (!content) return;
+  content.innerHTML = '<div class="empty-inline">Перевірка сховища…</div>';
+  const status = await getStorageStatus();
+  const usagePercent =
+    status.quota && status.usage !== null ? Math.min(100, (status.usage / status.quota) * 100) : null;
+  const lastBackup = state.meta.lastBackupAt;
+  const days = daysSince(lastBackup);
+  const backupTone = !lastBackup || (days !== null && days >= BACKUP_REMINDER_DAYS) ? 'warning' : 'success';
+  const standalone =
+    window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
+  const swActive = Boolean(navigator.serviceWorker?.controller);
+
+  content.innerHTML = `
+    <div class="storage-grid">
+      <div class="storage-card">
+        <div class="storage-card-head">${icon('backup')}<span>IndexedDB</span></div>
+        <strong class="storage-value ${status.supported ? 'text-success' : 'text-error'}">${status.supported ? 'Працює' : 'Недоступно'}</strong>
+        <span class="field-hint">Схема бази: версія ${DB_VERSION}</span>
+      </div>
+      <div class="storage-card">
+        <div class="storage-card-head">${icon('save')}<span>Постійне сховище</span></div>
+        <strong class="storage-value ${status.persisted ? 'text-success' : 'text-warning'}">${
+          status.persisted ? 'Надано' : status.persistSupported ? 'Не надано' : 'Не підтримується'
+        }</strong>
+        <span class="field-hint">${
+          status.persisted
+            ? 'Браузер не повинен автоматично очищати дані.'
+            : 'Без постійного сховища браузер може очистити дані при нестачі місця.'
+        }</span>
+        ${
+          !status.persisted && status.persistSupported
+            ? '<button type="button" class="btn btn-secondary btn-small" id="request-persist">Запросити постійне збереження</button>'
+            : ''
+        }
+      </div>
+      <div class="storage-card">
+        <div class="storage-card-head">${icon('journal')}<span>Використано місця</span></div>
+        <strong class="storage-value">${status.usage !== null ? formatBytes(status.usage) : '—'}</strong>
+        <span class="field-hint">${
+          status.quota !== null ? `з ${formatBytes(status.quota)} доступних` : 'Браузер не повідомляє обсяг'
+        }</span>
+        ${
+          usagePercent !== null
+            ? `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${usagePercent.toFixed(1)}">
+                 <span style="width:${usagePercent.toFixed(2)}%"></span>
+               </div>`
+            : ''
+        }
+      </div>
+      <div class="storage-card">
+        <div class="storage-card-head">${icon('backup')}<span>Резервна копія</span></div>
+        <strong class="storage-value text-${backupTone}">${lastBackup ? escapeHtml(formatDateTime(lastBackup)) : 'Ще не створювалася'}</strong>
+        <span class="field-hint">${
+          lastBackup
+            ? `${days !== null ? `${formatNumber(days)} ${pluralize(days, 'день', 'дні', 'днів')} тому` : ''}`
+            : 'Створіть першу копію, щоб захистити дані.'
+        }</span>
+        <a class="link-small" href="#/backup">Перейти до резервного копіювання →</a>
+      </div>
+    </div>
+
+    <div class="storage-meta">
+      <span><strong>Версія програми:</strong> ${escapeHtml(APP_VERSION)}</span>
+      <span><strong>Режим:</strong> ${standalone ? 'встановлений PWA' : 'вкладка браузера'}</span>
+      <span><strong>Офлайн-кеш:</strong> ${swActive ? 'активний' : 'ще не активний'}</span>
+    </div>
+
+    <div class="alert alert-warning">
+      ${icon('alert')}
+      <div><strong>Не очищайте дані сайту в браузері.</strong> Команда «Очистити дані сайтів» у Chrome або Edge видалить локальну базу журналу. Для відновлення знадобиться резервна копія.</div>
+    </div>
+  `;
+
+  document.getElementById('request-persist')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    setBusy(button, true, 'Запит…');
+    const result = await requestPersistentStorage();
+    setBusy(button, false);
+    if (result.persisted) {
+      toast('Постійне сховище надано. Браузер не повинен очищати дані автоматично.', 'success');
+    } else if (!result.supported) {
+      toast('Цей браузер не підтримує постійне сховище.', 'warning');
+    } else {
+      toast('Браузер не надав постійне сховище. Робіть резервні копії.', 'warning');
+    }
+    window.dispatchEvent(new CustomEvent('workjournal:storage-changed'));
+    loadStorageContent();
+  });
+}
