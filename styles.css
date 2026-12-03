@@ -1886,6 +1886,13 @@ input[type="search"]::-webkit-search-cancel-button {
   margin-top: 3px;
 }
 
+.preview-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .preview-scroll {
   max-height: 560px;
 }
@@ -1901,6 +1908,61 @@ input[type="search"]::-webkit-search-cancel-button {
 .export-preview-table td {
   max-width: 220px;
   overflow-wrap: anywhere;
+}
+
+.export-preview-table .export-check-col {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 42px;
+  min-width: 42px;
+  padding: 0;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.export-preview-table th.export-check-col {
+  z-index: 3;
+  background: #e9f0fb;
+}
+
+.export-check-wrap {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.export-check-wrap input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.export-preview-row {
+  cursor: pointer;
+}
+
+.export-preview-row:hover td {
+  background: #f2f7ff;
+}
+
+.export-preview-row.is-unselected td {
+  background: #fafbfd;
+  opacity: 0.5;
+}
+
+.export-preview-row.is-unselected td.export-check-col {
+  opacity: 1;
+}
+
+.export-preview-row.is-unselected:hover td {
+  background: #f3f6fb;
 }
 
 .manual-copy-area {

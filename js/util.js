@@ -252,8 +252,11 @@ export function excelGuard(value) {
 }
 
 export function tsvCell(value) {
-  const text = singleLine(value);
-  return excelGuard(text);
+  const text = excelGuard(singleLine(value));
+  // Якщо поле починається з лапки, Excel входить у режим RFC-лапок для TSV;
+  // екранування зберігає лапки як текст і не ламає колонки та наступні рядки.
+  if (text.startsWith('"')) return `"${text.replaceAll('"', '""')}"`;
+  return text;
 }
 
 export function buildTsv(rows) {
