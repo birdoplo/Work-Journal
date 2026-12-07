@@ -232,8 +232,14 @@ export function renderExport(container) {
           ${icon('download')} Завантажити TSV
         </button>
       </div>
-      <div class="alert alert-info export-guide">
-        ${icon('info')}
+      <details class="alert alert-info export-guide">
+        <summary class="export-guide-summary">
+          <span class="export-guide-summary-main">
+            ${icon('info')}
+            <span><strong>Інструкція для Excel 365 Web:</strong> копіювання TSV і перенесення оформлення</span>
+          </span>
+          <span class="export-guide-caret" aria-hidden="true">▸</span>
+        </summary>
         <div class="export-guide-body">
           <p>Дані копіюються як чистий текст (TSV) без зайвого оформлення: виберіть першу потрібну клітинку вашої таблиці в Excel і натисніть <strong>Ctrl+V</strong>. Для збереження провідних нулів в «Інвентарному» задайте стовпцю формат <strong>Text</strong> до вставлення, а для тривалостей понад 24 год — <strong>[h]:mm:ss</strong>.</p>
           <p class="export-guide-title"><strong>Як перенести лише оформлення в Excel 365 Web (без зміни вмісту клітинок):</strong></p>
@@ -245,7 +251,7 @@ export function renderExport(container) {
           </ol>
           <p class="export-guide-note"><strong>Важливо:</strong> так перенесуться колір заливки, колір і тип шрифту, межі, вирівнювання, числовий формат (дата, валюта, відсотки тощо) та інші параметри форматування. Якщо перенести оформлення на порожні рядки до <strong>Ctrl+V</strong>, підхопляться також формати <strong>Text</strong> і <strong>[h]:mm:ss</strong>.</p>
         </div>
-      </div>
+      </details>
     </section>
 
     <section class="card preview-card">
