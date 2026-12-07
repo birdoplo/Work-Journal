@@ -2,7 +2,7 @@
 // IndexedDB, де зберігається журнал, цей файл не торкається.
 
 const CACHE_PREFIX = 'work-journal-';
-const CACHE_NAME = `${CACHE_PREFIX}1.0.24`;
+const CACHE_NAME = `${CACHE_PREFIX}1.0.25`;
 const PRECACHE = [
   './',
   './index.html',
