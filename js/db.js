@@ -336,20 +336,6 @@ export async function setMetaValue(key, value) {
   return putRecord(STORES.meta, { key, value });
 }
 
-function migrateLegacyColumnLabels(stored) {
-  if (!Array.isArray(stored)) return [...DEFAULT_COLUMN_LABELS];
-  if (stored[13] !== 'Час виконання рем.') return null;
-  const targetLabel = DEFAULT_COLUMN_LABELS[13];
-  const needle = targetLabel.toLocaleLowerCase('uk');
-  const hasDuplicateElsewhere = stored.some(
-    (label, index) => index !== 13 && String(label ?? '').trim().toLocaleLowerCase('uk') === needle
-  );
-  if (hasDuplicateElsewhere) return null;
-  const next = [...stored];
-  next[13] = targetLabel;
-  return next;
-}
-
 // Початкові налаштування створюються лише один раз. Повторний запуск
 // програми не перезаписує довідники чи записи.
 export async function ensureDefaults() {
@@ -379,9 +365,8 @@ export async function ensureDefaults() {
       const metaStore = tx.objectStore(STORES.meta);
       const typesStore = tx.objectStore(STORES.serviceTypes);
 
-      const nextColumns = migrateLegacyColumnLabels(settings[SETTINGS_KEYS.columns]);
-      if (nextColumns) {
-        settingsStore.put({ key: SETTINGS_KEYS.columns, value: nextColumns });
+      if (!Array.isArray(settings[SETTINGS_KEYS.columns])) {
+        settingsStore.put({ key: SETTINGS_KEYS.columns, value: [...DEFAULT_COLUMN_LABELS] });
       }
       if (typeof settings[SETTINGS_KEYS.responsibleName] !== 'string') {
         settingsStore.put({ key: SETTINGS_KEYS.responsibleName, value: '' });
@@ -402,9 +387,8 @@ export async function ensureDefaults() {
     const done = transactionDone(tx);
     const settingsStore = tx.objectStore(STORES.settings);
     const metaStore = tx.objectStore(STORES.meta);
-    const nextColumns = migrateLegacyColumnLabels(settings[SETTINGS_KEYS.columns]);
-    if (nextColumns) {
-      settingsStore.put({ key: SETTINGS_KEYS.columns, value: nextColumns });
+    if (!Array.isArray(settings[SETTINGS_KEYS.columns])) {
+      settingsStore.put({ key: SETTINGS_KEYS.columns, value: [...DEFAULT_COLUMN_LABELS] });
     }
     if (typeof settings[SETTINGS_KEYS.responsibleName] !== 'string') {
       settingsStore.put({ key: SETTINGS_KEYS.responsibleName, value: '' });
