@@ -15,6 +15,7 @@ import {
   TEMPLATE_KIND_ORDER
 } from './constants.js';
 import {
+  deleteEquipmentAndUnlinkInventories,
   deleteRecord,
   getStorageStatus,
   putMany,
@@ -122,7 +123,7 @@ export function renderSettings(container, section = 'columns', sub = '') {
   renderPane(section);
 }
 
-function renderPane(section) {
+function renderPane(section, options = {}) {
   const current = document.getElementById('settings-pane');
   if (!current) return;
   // Замінюємо контейнер, щоб обробники попереднього розділу не
@@ -133,9 +134,9 @@ function renderPane(section) {
   current.replaceWith(pane);
   if (section === 'columns') renderColumnsPane(pane);
   else if (section === 'responsible') renderResponsiblePane(pane);
-  else if (section === 'templates') renderTemplatesPane(pane);
+  else if (section === 'templates') renderTemplatesPane(pane, options);
   else if (section === 'storage') renderStoragePane(pane);
-  else if (DICTIONARY_CONFIG[section]) renderDictionaryPane(pane, section);
+  else if (DICTIONARY_CONFIG[section]) renderDictionaryPane(pane, section, options);
 }
 
 // ---------------------------------------------------------------------------
@@ -310,7 +311,8 @@ function dictionaryRowHtml(config, item, isArchived) {
               }
               ${
                 isArchived
-                  ? `<button type="button" class="icon-button" data-action="restore" data-id="${escapeAttr(item.id)}" title="Відновити" aria-label="Відновити">${icon('restore')}</button>`
+                  ? `<button type="button" class="icon-button" data-action="restore" data-id="${escapeAttr(item.id)}" title="Відновити" aria-label="Відновити">${icon('restore')}</button>
+                     <button type="button" class="icon-button icon-button-danger" data-action="delete" data-id="${escapeAttr(item.id)}" title="Видалити назавжди" aria-label="Видалити назавжди">${icon('trash')}</button>`
                   : `<button type="button" class="icon-button" data-action="edit" data-id="${escapeAttr(item.id)}" title="Перейменувати" aria-label="Перейменувати">${icon('edit')}</button>
                      <button type="button" class="icon-button icon-button-danger" data-action="archive" data-id="${escapeAttr(item.id)}" title="Архівувати" aria-label="Архівувати">${icon('archive')}</button>`
               }`
@@ -341,12 +343,13 @@ function applyDictionaryFilter() {
   }
 }
 
-function renderDictionaryPane(pane, configKey) {
+function renderDictionaryPane(pane, configKey, options = {}) {
   const config = DICTIONARY_CONFIG[configKey];
   const active = activeItems(config.stateKey);
   const archived = archivedItems(config.stateKey);
   const search = dictionarySearch[configKey] || '';
   const currentDefault = defaultItem(config.stateKey);
+  const archiveOpenAttr = options.keepArchiveOpen && archived.length ? ' open' : '';
 
   pane.innerHTML = `
     <section class="card settings-card" id="dictionary-pane" data-key="${configKey}">
@@ -394,9 +397,9 @@ function renderDictionaryPane(pane, configKey) {
       </div>
       <div class="empty-inline" id="dictionary-no-results" hidden>Нічого не знайдено.</div>
 
-      <details class="archive-box" id="dictionary-archive" ${archived.length ? '' : 'hidden'}>
+      <details class="archive-box" id="dictionary-archive" ${archived.length ? '' : 'hidden'}${archiveOpenAttr}>
         <summary>Архів (${formatNumber(archived.length)})</summary>
-        <p class="field-hint">Архівні значення не показуються у формі, але залишаються доступними в історичних записах.</p>
+        <p class="field-hint">Архівні значення не показуються у формі, але залишаються доступними в історичних записах. З архіву їх можна відновити або видалити назавжди.</p>
         <div class="dictionary-list">
           ${archived.map((item) => dictionaryRowHtml(config, item, true)).join('')}
         </div>
@@ -544,10 +547,15 @@ function renderDictionaryPane(pane, configKey) {
         const index = state[config.stateKey].findIndex((row) => row.id === id);
         if (index >= 0) state[config.stateKey][index] = updated;
         toast('Значення відновлено з архіву.', 'success');
-        renderPane(configKey);
+        renderPane(configKey, { keepArchiveOpen: true });
       } catch (error) {
         toast(error.message || 'Не вдалося відновити значення.', 'error');
       }
+      return;
+    }
+    if (action === 'delete') {
+      if (!item.archived || button.disabled) return;
+      await deleteArchivedDictionaryItem(config, configKey, item, button);
       return;
     }
     if (action === 'default') {
@@ -581,6 +589,97 @@ function renderDictionaryPane(pane, configKey) {
   applyDictionaryFilter();
 }
 
+async function deleteArchivedDictionaryItem(config, configKey, item, button) {
+  const name = dictionaryItemName(config, item);
+
+  if (config.stateKey === 'equipment') {
+    const linkedInventories = state.inventories.filter((row) => row.equipmentId === item.id).length;
+    const linkedTemplates = TEMPLATE_KIND_ORDER.reduce(
+      (sum, kind) => sum + (state.templates[kind] || []).filter((row) => row.equipmentId === item.id).length,
+      0
+    );
+    const linkedEntries = state.entries.filter((row) => row.equipmentId === item.id).length;
+    const confirmed = await confirmDialog({
+      title: 'Видалити обладнання назавжди?',
+      body: `
+        <p>Ви збираєтесь остаточно видалити обладнання <strong>«${escapeHtml(name)}»</strong>.</p>
+        <div class="dialog-summary">
+          <div><span>Інвентарні номери</span><strong>${
+            linkedInventories ? `${formatNumber(linkedInventories)} (буде відв’язано)` : 'немає'
+          }</strong></div>
+          <div><span>Шаблони</span><strong>${
+            linkedTemplates ? `${formatNumber(linkedTemplates)} (буде видалено)` : 'немає'
+          }</strong></div>
+          <div><span>Записи журналу</span><strong>${
+            linkedEntries ? `${formatNumber(linkedEntries)} (текст збережеться)` : 'немає'
+          }</strong></div>
+          <div><span>Відновлення</span><strong>неможливе</strong></div>
+        </div>
+        <p class="dialog-warning">Прив’язані інвентарні номери перейдуть до неприв’язаних у «Шаблони → Інвентарні номери», а шаблони цього обладнання буде видалено назавжди.</p>
+      `,
+      confirmLabel: 'Видалити назавжди',
+      cancelLabel: 'Залишити',
+      danger: true
+    });
+    if (!confirmed) return;
+
+    button.disabled = true;
+    try {
+      const { unlinkedInventories } = await deleteEquipmentAndUnlinkInventories(item.id);
+      await loadState();
+      editingDictionary = { key: null, id: null };
+      editingTemplateId = null;
+      window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
+      toast(
+        unlinkedInventories
+          ? `Обладнання «${name}» видалено. Відв’язано інвентарних номерів: ${formatNumber(unlinkedInventories)}.`
+          : `Обладнання «${name}» видалено назавжди.`,
+        'success'
+      );
+      renderPane(configKey, { keepArchiveOpen: true });
+    } catch (error) {
+      button.disabled = false;
+      toast(error.message || 'Не вдалося видалити обладнання.', 'error');
+    }
+    return;
+  }
+
+  const entryField = config.stateKey === 'locations' ? 'location' : 'serviceType';
+  const needle = name.toLocaleLowerCase('uk');
+  const usedCount = state.entries.filter(
+    (row) => singleLine(row[entryField] ?? '').toLocaleLowerCase('uk') === needle
+  ).length;
+  const confirmed = await confirmDialog({
+    title: `Видалити ${config.singular} назавжди?`,
+    body: `
+      <p>Ви збираєтесь остаточно видалити значення <strong>«${escapeHtml(name)}»</strong> з довідника «${escapeHtml(config.title)}».</p>
+      ${
+        usedCount
+          ? `<p class="field-hint">Використовується у ${formatNumber(usedCount)} ${pluralize(usedCount, 'записі', 'записах', 'записах')} журналу — текстове значення в них збережеться.</p>`
+          : ''
+      }
+      <p class="dialog-warning">Цю дію не можна скасувати.</p>
+    `,
+    confirmLabel: 'Видалити назавжди',
+    cancelLabel: 'Залишити',
+    danger: true
+  });
+  if (!confirmed) return;
+
+  button.disabled = true;
+  try {
+    await deleteRecord(config.store, item.id);
+    await loadState();
+    editingDictionary = { key: null, id: null };
+    window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
+    toast('Значення видалено назавжди.', 'success');
+    renderPane(configKey, { keepArchiveOpen: true });
+  } catch (error) {
+    button.disabled = false;
+    toast(error.message || 'Не вдалося видалити значення.', 'error');
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Шаблони
 // ---------------------------------------------------------------------------
@@ -611,6 +710,7 @@ function templateTabConfig(kind) {
       savedToast: 'Інвентарний номер збережено. Історичні записи не змінилися.',
       archivedToast: 'Інвентарний номер переміщено в архів.',
       restoredToast: 'Інвентарний номер відновлено.',
+      deletedToast: 'Інвентарний номер видалено назавжди.',
       duplicateToast: 'Такий інвентарний номер уже є для цього обладнання.',
       duplicateArchiveToast: 'Такий інвентарний номер уже є в архіві — відновіть його нижче.',
       emptyEditToast: 'Інвентарний номер не може бути порожнім.',
@@ -644,6 +744,7 @@ function templateTabConfig(kind) {
     savedToast: 'Шаблон збережено. Історичні записи не змінилися.',
     archivedToast: 'Шаблон переміщено в архів.',
     restoredToast: 'Шаблон відновлено.',
+    deletedToast: 'Шаблон видалено назавжди.',
     duplicateToast: 'Такий шаблон уже є.',
     duplicateArchiveToast: 'Такий шаблон уже є в архіві — відновіть його нижче.',
     emptyEditToast: 'Текст шаблону не може бути порожнім.',
@@ -662,9 +763,115 @@ function templateTabConfig(kind) {
   };
 }
 
-function renderTemplatesPane(pane) {
+function unboundSectionHtml(unbound, equipment = null) {
+  if (!unbound.length) return '';
+  const hintText = equipment
+    ? `<strong>Неприв’язані інвентарні номери (${formatNumber(unbound.length)})</strong> — номери без прив’язки до обладнання (після видалення обладнання або зі старого списку). Прив’яжіть їх до вибраного обладнання або видаліть.`
+    : `<strong>Неприв’язані інвентарні номери (${formatNumber(unbound.length)})</strong> — залишилися після видалення обладнання або зі старого списку. Додайте обладнання, щоб прив’язати їх, або видаліть зайві.`;
+
+  return `
+    <div class="archive-box">
+      <div class="field-hint">${hintText}</div>
+      <div class="dictionary-list">
+        ${unbound
+          .map((item) => {
+            const label = singleLine(item.value || item.name);
+            return `
+              <div class="dictionary-row">
+                <div class="dictionary-name">
+                  <span>${escapeHtml(label)}</span>
+                  ${item.archived ? '<span class="badge badge-muted">архів</span>' : ''}
+                </div>
+                <div class="dictionary-actions">
+                  ${
+                    equipment
+                      ? `<button type="button" class="btn btn-secondary btn-small" data-unbound-action="assign" data-id="${escapeAttr(item.id)}">
+                           Прив’язати до «${escapeHtml(equipment.name)}»
+                         </button>`
+                      : ''
+                  }
+                  <button type="button" class="icon-button icon-button-danger" data-unbound-action="delete" data-id="${escapeAttr(item.id)}" title="Видалити" aria-label="Видалити">
+                    ${icon('trash')}
+                  </button>
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+async function handleUnboundAction(unboundBtn, equipment) {
+  const id = unboundBtn.dataset.id;
+  const action = unboundBtn.dataset.unboundAction;
+  const item = state.inventories.find((row) => row.id === id);
+  if (!item || unboundBtn.disabled) return false;
+  const label = singleLine(item.value || item.name);
+
+  if (action === 'assign') {
+    if (!equipment) return true;
+    const duplicate = state.inventories.find(
+      (row) =>
+        row.id !== id &&
+        row.equipmentId === equipment.id &&
+        singleLine(row.value || row.name).toLocaleLowerCase('uk') === label.toLocaleLowerCase('uk')
+    );
+    if (duplicate) {
+      toast(`У «${equipment.name}» уже є номер «${label}». Видаліть дубль зі списку неприв’язаних.`, 'warning');
+      return true;
+    }
+    unboundBtn.disabled = true;
+    try {
+      const updated = { ...item, equipmentId: equipment.id, updatedAt: new Date().toISOString() };
+      await putRecord(STORES.inventories, updated);
+      await loadState();
+      window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
+      toast(
+        item.archived
+          ? `Номер «${label}» прив’язано до «${equipment.name}» (знаходиться в його архіві).`
+          : `Номер «${label}» прив’язано до «${equipment.name}».`,
+        'success'
+      );
+      renderPane('templates');
+    } catch (error) {
+      unboundBtn.disabled = false;
+      toast(error.message || 'Не вдалося прив’язати номер.', 'error');
+    }
+    return true;
+  }
+
+  if (action === 'delete') {
+    const confirmed = await confirmDialog({
+      title: 'Видалити неприв’язаний номер?',
+      message: `Номер «${label}» буде остаточно видалено зі списку. Історичні записи не зміняться.`,
+      confirmLabel: 'Видалити назавжди',
+      cancelLabel: 'Залишити',
+      danger: true
+    });
+    if (!confirmed) return true;
+    unboundBtn.disabled = true;
+    try {
+      await deleteRecord(STORES.inventories, id);
+      await loadState();
+      window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
+      toast('Номер видалено зі списку.', 'success');
+      renderPane('templates');
+    } catch (error) {
+      unboundBtn.disabled = false;
+      toast(error.message || 'Не вдалося видалити номер.', 'error');
+    }
+    return true;
+  }
+
+  return false;
+}
+
+function renderTemplatesPane(pane, options = {}) {
   const equipmentId = ensureTemplateEquipment();
   if (!equipmentId) {
+    const unbound = unboundInventories();
     pane.innerHTML = `
       <section class="card settings-card empty-state">
         <div class="empty-icon">${icon('settings')}</div>
@@ -672,7 +879,14 @@ function renderTemplatesPane(pane) {
         <p>Інвентарні номери та шаблони несправностей, робіт, матеріалів і приміток прив’язуються до конкретного обладнання.</p>
         <a class="btn btn-primary" href="#/settings/equipment">${icon('plus')} Перейти до обладнання</a>
       </section>
+      ${unbound.length ? `<section class="card settings-card">${unboundSectionHtml(unbound, null)}</section>` : ''}
     `;
+    if (unbound.length) {
+      pane.addEventListener('click', async (event) => {
+        const unboundBtn = event.target.closest('[data-unbound-action]');
+        if (unboundBtn) await handleUnboundAction(unboundBtn, null);
+      });
+    }
     return;
   }
   if (!TEMPLATE_TAB_ORDER.includes(templateKind)) templateKind = 'inventory';
@@ -688,6 +902,7 @@ function renderTemplatesPane(pane) {
   const active = allForEquipment.filter((item) => !item.archived);
   const archived = allForEquipment.filter((item) => item.archived);
   const unbound = templateKind === 'inventory' ? unboundInventories() : [];
+  const archiveOpenAttr = options.keepArchiveOpen && archived.length ? ' open' : '';
 
   const tabs = TEMPLATE_TAB_ORDER.map((kind) => {
     const cfg = templateTabConfig(kind);
@@ -697,38 +912,7 @@ function renderTemplatesPane(pane) {
     </button>`;
   }).join('');
 
-  const unboundHtml = unbound.length
-    ? `
-      <div class="archive-box">
-        <div class="field-hint">
-          <strong>Неприв’язані інвентарні номери (${formatNumber(unbound.length)})</strong> — залишилися зі старого загального списку. Прив’яжіть їх до вибраного обладнання або видаліть.
-        </div>
-        <div class="dictionary-list">
-          ${unbound
-            .map((item) => {
-              const label = singleLine(item.value || item.name);
-              return `
-                <div class="dictionary-row">
-                  <div class="dictionary-name">
-                    <span>${escapeHtml(label)}</span>
-                    ${item.archived ? '<span class="badge badge-muted">архів</span>' : ''}
-                  </div>
-                  <div class="dictionary-actions">
-                    <button type="button" class="btn btn-secondary btn-small" data-unbound-action="assign" data-id="${escapeAttr(item.id)}">
-                      Прив’язати до «${escapeHtml(equipment.name)}»
-                    </button>
-                    <button type="button" class="icon-button icon-button-danger" data-unbound-action="delete" data-id="${escapeAttr(item.id)}" title="Видалити" aria-label="Видалити">
-                      ${icon('trash')}
-                    </button>
-                  </div>
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
-    `
-    : '';
+  const unboundHtml = unboundSectionHtml(unbound, equipment);
 
   pane.innerHTML = `
     <section class="card settings-card" id="templates-pane">
@@ -776,8 +960,9 @@ function renderTemplatesPane(pane) {
       </div>
       <div class="empty-inline" id="template-no-results" hidden>Нічого не знайдено.</div>
 
-      <details class="archive-box" ${archived.length ? '' : 'hidden'}>
+      <details class="archive-box" id="template-archive" ${archived.length ? '' : 'hidden'}${archiveOpenAttr}>
         <summary>Архів (${archived.length})</summary>
+        <p class="field-hint">Архівні варіанти приховані у формі, але їх можна відновити або видалити назавжди.</p>
         <div class="dictionary-list">
           ${archived.map((item) => templateRowHtml(item, tab)).join('')}
         </div>
@@ -851,55 +1036,8 @@ function renderTemplatesPane(pane) {
   pane.addEventListener('click', async (event) => {
     const unboundBtn = event.target.closest('[data-unbound-action]');
     if (unboundBtn) {
-      const id = unboundBtn.dataset.id;
-      const action = unboundBtn.dataset.unboundAction;
-      const item = state.inventories.find((row) => row.id === id);
-      if (!item) return;
-
-      if (action === 'assign') {
-        const label = singleLine(item.value || item.name);
-        const duplicate = state.inventories.find(
-          (row) =>
-            row.id !== id &&
-            row.equipmentId === equipmentId &&
-            singleLine(row.value || row.name).toLocaleLowerCase('uk') === label.toLocaleLowerCase('uk')
-        );
-        if (duplicate) {
-          toast(`У «${equipment.name}» уже є номер «${label}». Видаліть дубль зі старого списку.`, 'warning');
-          return;
-        }
-        try {
-          const updated = { ...item, equipmentId, updatedAt: new Date().toISOString() };
-          await putRecord(STORES.inventories, updated);
-          const index = state.inventories.findIndex((row) => row.id === id);
-          if (index >= 0) state.inventories[index] = updated;
-          toast(`Номер «${label}» прив’язано до «${equipment.name}».`, 'success');
-          renderPane('templates');
-        } catch (error) {
-          toast(error.message || 'Не вдалося прив’язати номер.', 'error');
-        }
-        return;
-      }
-
-      if (action === 'delete') {
-        const label = singleLine(item.value || item.name);
-        const confirmed = await confirmDialog({
-          title: 'Видалити неприв’язаний номер?',
-          message: `Номер «${label}» буде видалено зі списку. Історичні записи не зміняться.`,
-          confirmLabel: 'Видалити',
-          danger: true
-        });
-        if (!confirmed) return;
-        try {
-          await deleteRecord(STORES.inventories, id);
-          state.inventories = state.inventories.filter((row) => row.id !== id);
-          toast('Номер видалено зі списку.', 'success');
-          renderPane('templates');
-        } catch (error) {
-          toast(error.message || 'Не вдалося видалити номер.', 'error');
-        }
-        return;
-      }
+      await handleUnboundAction(unboundBtn, equipment);
+      return;
     }
 
     const button = event.target.closest('[data-template-action]');
@@ -980,9 +1118,40 @@ function renderTemplatesPane(pane) {
         const index = items.findIndex((row) => row.id === id);
         if (index >= 0) items[index] = updated;
         toast(tab.restoredToast, 'success');
-        renderPane('templates');
+        renderPane('templates', { keepArchiveOpen: true });
       } catch (error) {
         toast(error.message || 'Не вдалося відновити значення.', 'error');
+      }
+      return;
+    }
+    if (action === 'delete') {
+      if (!item.archived || button.disabled) return;
+      const text = tab.getText(item);
+      const isInventory = tab.key === 'inventory';
+      const confirmed = await confirmDialog({
+        title: isInventory ? 'Видалити інвентарний номер назавжди?' : 'Видалити шаблон назавжди?',
+        body: `
+          <p>${
+            isInventory ? 'Інвентарний номер' : 'Шаблон'
+          } <strong>«${escapeHtml(text)}»</strong> буде остаточно видалено зі списку обладнання «${escapeHtml(equipment.name)}».</p>
+          <p class="dialog-warning">Цю дію не можна скасувати. У вже створених записах журналу цей текст збережеться.</p>
+        `,
+        confirmLabel: 'Видалити назавжди',
+        cancelLabel: 'Залишити',
+        danger: true
+      });
+      if (!confirmed) return;
+      button.disabled = true;
+      try {
+        await deleteRecord(tab.store, id);
+        await loadState();
+        editingTemplateId = null;
+        window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
+        toast(tab.deletedToast, 'success');
+        renderPane('templates', { keepArchiveOpen: true });
+      } catch (error) {
+        button.disabled = false;
+        toast(error.message || 'Не вдалося видалити значення.', 'error');
       }
     }
   });
@@ -1019,7 +1188,8 @@ function templateRowHtml(item, tab) {
             ? `<button type="button" class="icon-button icon-button-success" data-template-action="save-edit" data-id="${escapeAttr(item.id)}" title="Зберегти" aria-label="Зберегти">${icon('check')}</button>
                <button type="button" class="icon-button" data-template-action="cancel-edit" title="Скасувати" aria-label="Скасувати">${icon('close')}</button>`
             : item.archived
-              ? `<button type="button" class="icon-button" data-template-action="restore" data-id="${escapeAttr(item.id)}" title="Відновити" aria-label="Відновити">${icon('restore')}</button>`
+              ? `<button type="button" class="icon-button" data-template-action="restore" data-id="${escapeAttr(item.id)}" title="Відновити" aria-label="Відновити">${icon('restore')}</button>
+                 <button type="button" class="icon-button icon-button-danger" data-template-action="delete" data-id="${escapeAttr(item.id)}" title="Видалити назавжди" aria-label="Видалити назавжди">${icon('trash')}</button>`
               : `<button type="button" class="icon-button" data-template-action="edit" data-id="${escapeAttr(item.id)}" title="Редагувати" aria-label="Редагувати">${icon('edit')}</button>
                  <button type="button" class="icon-button icon-button-danger" data-template-action="archive" data-id="${escapeAttr(item.id)}" title="Архівувати" aria-label="Архівувати">${icon('archive')}</button>`
         }
@@ -1039,6 +1209,11 @@ function applyTemplateFilter() {
   }
   const empty = document.getElementById('template-no-results');
   if (empty) empty.hidden = visible > 0;
+  const archive = document.getElementById('template-archive');
+  if (archive && needle) {
+    const archivedVisible = [...archive.querySelectorAll('[data-template-name]')].some((row) => !row.hidden);
+    if (archivedVisible) archive.open = true;
+  }
 }
 
 // ---------------------------------------------------------------------------

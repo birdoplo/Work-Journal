@@ -235,6 +235,75 @@ export async function deleteRecord(storeName, key) {
   }
 }
 
+const EQUIPMENT_TEMPLATE_STORES = [
+  STORES.faultTemplates,
+  STORES.workTemplates,
+  STORES.materialTemplates,
+  STORES.noteTemplates
+];
+
+// Атомарне видалення обладнання: прив’язані інвентарні номери відв’язуються
+// (equipmentId: null), а прив’язані шаблони видаляються в тій самій транзакції.
+export async function deleteEquipmentAndUnlinkInventories(equipmentId) {
+  if (!equipmentId) return { unlinkedInventories: 0, deletedTemplates: 0 };
+  const database = requireDb();
+  try {
+    const targetStores = [STORES.equipment, STORES.inventories, ...EQUIPMENT_TEMPLATE_STORES];
+    const tx = database.transaction(targetStores, 'readwrite');
+    const done = transactionDone(tx);
+    const now = new Date().toISOString();
+    let unlinkedInventories = 0;
+    let deletedTemplates = 0;
+
+    tx.objectStore(STORES.equipment).delete(equipmentId);
+
+    const inventoryStore = tx.objectStore(STORES.inventories);
+    const inventoryRequest = inventoryStore.getAll();
+    inventoryRequest.onsuccess = () => {
+      for (const row of inventoryRequest.result || []) {
+        if (row && row.equipmentId === equipmentId) {
+          inventoryStore.put({
+            ...row,
+            equipmentId: null,
+            isDefault: false,
+            updatedAt: now
+          });
+          unlinkedInventories += 1;
+        }
+      }
+    };
+
+    for (const storeName of EQUIPMENT_TEMPLATE_STORES) {
+      const templateStore = tx.objectStore(storeName);
+      if (typeof IDBKeyRange !== 'undefined' && templateStore.indexNames?.contains('equipmentId')) {
+        const keysRequest = templateStore.index('equipmentId').getAllKeys(IDBKeyRange.only(equipmentId));
+        keysRequest.onsuccess = () => {
+          for (const key of keysRequest.result || []) {
+            templateStore.delete(key);
+            deletedTemplates += 1;
+          }
+        };
+      } else {
+        const allRequest = templateStore.getAll();
+        allRequest.onsuccess = () => {
+          for (const row of allRequest.result || []) {
+            if (row && row.equipmentId === equipmentId) {
+              templateStore.delete(row.id);
+              deletedTemplates += 1;
+            }
+          }
+        };
+      }
+    }
+
+    await done;
+    return { unlinkedInventories, deletedTemplates };
+  } catch (error) {
+    if (error instanceof DatabaseError) throw error;
+    throw new DatabaseError(describeError(error, 'Не вдалося видалити обладнання.'), error);
+  }
+}
+
 export async function getSettings() {
   const rows = await readAll(STORES.settings);
   const result = {};

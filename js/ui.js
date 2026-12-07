@@ -128,6 +128,9 @@ export function openDialog(options = {}) {
       if (event.target === dialog) finish(false);
     });
 
+    if (document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('combo-input')) {
+      document.activeElement.blur();
+    }
     dialog.showModal();
     const focusTarget =
       dialog.querySelector('[data-autofocus]') ||
@@ -253,6 +256,7 @@ export function createCombobox(options = {}) {
   }
 
   let focusFromPointer = false;
+  let suppressOpenOnFocus = false;
 
   function openList({ fromInput = false } = {}) {
     if (isOpen) return;
@@ -307,7 +311,9 @@ export function createCombobox(options = {}) {
   input.addEventListener('mousedown', () => {
     focusFromPointer = document.activeElement !== input && !isOpen;
   });
-  input.addEventListener('focus', () => openList());
+  input.addEventListener('focus', () => {
+    if (!suppressOpenOnFocus) openList();
+  });
   input.addEventListener('click', () => {
     if (!isOpen) {
       openList();
@@ -430,7 +436,15 @@ export function createCombobox(options = {}) {
     getSelectedItem: () => findItem(selectedId),
     setItems,
     setSelected,
-    focus: () => input.focus(),
+    focus: (focusOptions = {}) => {
+      const { open = true, preventScroll = false } = focusOptions;
+      if (!open) suppressOpenOnFocus = true;
+      try {
+        input.focus({ preventScroll });
+      } finally {
+        suppressOpenOnFocus = false;
+      }
+    },
     open: openList,
     close: closeList
   };

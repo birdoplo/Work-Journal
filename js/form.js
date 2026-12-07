@@ -81,6 +81,7 @@ const SINGLE_FIELDS = {
 let draft = null;
 let currentCombos = {};
 let currentTemplateOptions = { fault: [], work: [], material: [], note: [] };
+let openCustomDisclosures = new Set();
 let activeDirty = false;
 let beforeUnloadHandler = null;
 let lastSavedMessage = '';
@@ -140,11 +141,13 @@ function createEmptyDraft() {
 
 function draftFromEntry(entry, copy) {
   const base = createEmptyDraft();
+  const rawEquipmentId = typeof entry.equipmentId === 'string' && entry.equipmentId ? entry.equipmentId : null;
+  const resolvedEquipment = rawEquipmentId ? findEquipment(rawEquipmentId) : null;
   const equipmentName =
     singleLine(entry.equipmentName ?? '') ||
-    findEquipment(entry.equipmentId)?.name ||
+    resolvedEquipment?.name ||
     '';
-  const hasEquipmentId = typeof entry.equipmentId === 'string' && entry.equipmentId;
+  const equipmentId = resolvedEquipment ? resolvedEquipment.id : null;
   return {
     ...base,
     id: copy ? null : entry.id || null,
@@ -152,9 +155,9 @@ function draftFromEntry(entry, copy) {
     updatedAt: copy ? null : entry.updatedAt || null,
     brokenDate: copy ? todayISO() : entry.brokenDate || todayISO(),
     repairDate: copy ? todayISO() : entry.repairDate || todayISO(),
-    equipmentId: hasEquipmentId ? entry.equipmentId : null,
-    equipmentName,
-    equipmentCustom: !hasEquipmentId && equipmentName ? equipmentName : '',
+    equipmentId,
+    equipmentName: equipmentId ? equipmentName : '',
+    equipmentCustom: !equipmentId && equipmentName ? equipmentName : '',
     inventory: singleLine(entry.inventory ?? ''),
     inventoryCustom: '',
     location: singleLine(entry.location ?? ''),
@@ -262,6 +265,47 @@ function refreshAllCustomButtons() {
   for (const kind of TEMPLATE_KIND_ORDER) refreshTemplateSaveButton(kind);
 }
 
+function customDisclosureHtml({
+  key,
+  inputHtml,
+  buttonAttr,
+  buttonLabel,
+  hintHtml = '',
+  hintId = '',
+  isOpen = false,
+  hasValue = false
+}) {
+  return `
+    <details class="custom-disclosure" data-custom-disclosure="${escapeAttr(key)}"${isOpen ? ' open' : ''}>
+      <summary class="custom-disclosure-toggle">
+        <span class="custom-disclosure-caret" aria-hidden="true">▸</span>
+        <span>Інший варіант</span>
+        <span class="badge badge-info custom-filled-badge"${hasValue ? '' : ' hidden'}>заповнено</span>
+      </summary>
+      <div class="custom-disclosure-body">
+        ${inputHtml}
+        <div class="custom-actions">
+          <button type="button" class="btn btn-ghost btn-small" ${buttonAttr}>
+            ${icon('plus')} ${escapeHtml(buttonLabel)}
+          </button>
+          ${hintHtml ? `<span class="field-hint"${hintId ? ` id="${escapeAttr(hintId)}"` : ''}>${hintHtml}</span>` : ''}
+        </div>
+      </div>
+    </details>
+  `;
+}
+
+function syncCustomDisclosureState(key, hasValue, { close = false } = {}) {
+  const details = document.querySelector(`[data-custom-disclosure="${key}"]`);
+  if (!details) return;
+  const badge = details.querySelector('.custom-filled-badge');
+  if (badge) badge.hidden = !hasValue;
+  if (close) {
+    openCustomDisclosures.delete(key);
+    details.open = false;
+  }
+}
+
 function markDirty() {
   activeDirty = true;
 }
@@ -288,6 +332,7 @@ function renderTemplateGroups() {
     const selected = draft[config.formKey] || [];
     const selectedById = new Map(selected.map((item) => [item.id, item]));
     const active = equipmentId ? templatesFor(kind, equipmentId, false) : [];
+    const allById = new Map((state.templates[kind] || []).map((item) => [item.id, item]));
     const options = [];
     const seen = new Set();
 
@@ -297,13 +342,21 @@ function renderTemplateGroups() {
         id: template.id,
         text: stored ? stored.text : template.text,
         archived: false,
+        missing: false,
         stale: Boolean(stored && stored.text !== template.text)
       });
       seen.add(template.id);
     }
     for (const item of selected) {
       if (!seen.has(item.id)) {
-        options.push({ id: item.id, text: item.text, archived: true, stale: false });
+        const storedTemplate = allById.get(item.id);
+        options.push({
+          id: item.id,
+          text: item.text,
+          archived: Boolean(storedTemplate?.archived),
+          missing: !storedTemplate,
+          stale: false
+        });
         seen.add(item.id);
       }
     }
@@ -316,6 +369,7 @@ function renderTemplateGroups() {
         const checked = checkedIds.has(option.id);
         const badges = [
           option.archived ? '<span class="badge badge-muted">архів</span>' : '',
+          option.missing ? '<span class="badge badge-muted">у записі</span>' : '',
           option.stale ? '<span class="badge badge-info">текст у записі</span>' : ''
         ].join('');
         return `
@@ -331,10 +385,15 @@ function renderTemplateGroups() {
 
     let message = '';
     if (!equipmentId) {
-      message = '<p class="hint-box">Оберіть обладнання з довідника — після цього з’являться готові варіанти. Власний текст можна ввести нижче.</p>';
+      message = '<p class="hint-box">Оберіть обладнання з довідника — після цього з’являться готові варіанти. Власний текст можна додати через «Інший варіант».</p>';
     } else if (!options.length) {
-      message = '<p class="hint-box">Для цього обладнання ще немає шаблонів. Додайте їх у налаштуваннях або збережіть власний текст нижче.</p>';
+      message = '<p class="hint-box">Для цього обладнання ще немає шаблонів. Додайте їх у налаштуваннях або розгорніть «Інший варіант» нижче.</p>';
     }
+
+    const customValue = draft[config.customKey] || '';
+    const hasCustomValue = Boolean(cleanMultiline(customValue));
+    const disclosureKey = `template-${kind}`;
+    const isDisclosureOpen = hasCustomValue || openCustomDisclosures.has(disclosureKey);
 
     return `
       <div class="template-block" data-template-block="${kind}">
@@ -344,22 +403,22 @@ function renderTemplateGroups() {
         </div>
         ${message}
         ${options.length ? `<div class="check-grid">${checkboxHtml}</div>` : ''}
-        <div class="custom-text-block">
-          <label class="sub-label" for="custom-${kind}">Інший варіант</label>
-          <textarea class="input textarea" id="custom-${kind}" rows="2" maxlength="1000"
-            data-custom-template="${kind}"
-            placeholder="Додатковий текст (необов’язково)">${escapeHtml(draft[config.customKey] || '')}</textarea>
-          <div class="custom-actions">
-            <button type="button" class="btn btn-ghost btn-small" data-save-template="${kind}">
-              ${icon('plus')} Зберегти в довідник
-            </button>
-            <span class="field-hint">${
-              equipmentId
-                ? `Варіант буде прив’язаний до обладнання «${escapeHtml(draft.equipmentName || findEquipment(equipmentId)?.name || '')}».`
-                : 'Спочатку виберіть обладнання з довідника.'
-            }</span>
-          </div>
-        </div>
+        ${customDisclosureHtml({
+          key: disclosureKey,
+          isOpen: isDisclosureOpen,
+          hasValue: hasCustomValue,
+          inputHtml: `
+            <label class="sub-label" for="custom-${kind}">Власний варіант</label>
+            <textarea class="input textarea" id="custom-${kind}" rows="2" maxlength="1000"
+              data-custom-template="${kind}"
+              placeholder="Додатковий текст (необов’язково)">${escapeHtml(customValue)}</textarea>
+          `,
+          buttonAttr: `data-save-template="${kind}"`,
+          buttonLabel: 'Зберегти в довідник',
+          hintHtml: equipmentId
+            ? `Варіант буде прив’язаний до обладнання «${escapeHtml(draft.equipmentName || findEquipment(equipmentId)?.name || '')}».`
+            : 'Спочатку виберіть обладнання з довідника.'
+        })}
       </div>
     `;
   }).join('');
@@ -425,9 +484,11 @@ function mountEquipmentCombo() {
         draft.notes = [];
       }
       refreshCustomSaveButton('equipment');
+      syncCustomDisclosureState('equipment', false);
       if (changed) {
         mountDictionaryCombo('inventories');
         refreshInventorySaveHint();
+        syncCustomDisclosureState('inventories', Boolean(singleLine(draft.inventoryCustom)));
       }
       renderTemplateGroups();
     }
@@ -461,7 +522,19 @@ function mountDictionaryCombo(stateKey) {
   let value = options.find((item) => item.label === text)?.id || null;
   if (text && !value) {
     const syntheticId = `stored-${stateKey}`;
-    options.push({ id: syntheticId, label: text, archived: true, hint: 'у записі' });
+    const needle = text.toLocaleLowerCase('uk');
+    const isArchived =
+      stateKey === 'inventories'
+        ? state.inventories.some(
+            (item) =>
+              item.archived &&
+              item.equipmentId === draft.equipmentId &&
+              singleLine(item.value || item.name).toLocaleLowerCase('uk') === needle
+          )
+        : state[stateKey].some(
+            (item) => item.archived && singleLine(item.name).toLocaleLowerCase('uk') === needle
+          );
+    options.push({ id: syntheticId, label: text, archived: isArchived, hint: 'у записі' });
     value = syntheticId;
   }
   const isInventory = stateKey === 'inventories';
@@ -488,6 +561,7 @@ function mountDictionaryCombo(stateKey) {
       const custom = document.getElementById(config.customId);
       if (custom) custom.value = '';
       refreshCustomSaveButton(stateKey);
+      syncCustomDisclosureState(stateKey, false);
     }
   });
   container.appendChild(combo.root);
@@ -533,27 +607,38 @@ function durationFieldHtml(kind, label, seconds) {
   `;
 }
 
-function singleDictionaryFieldHtml(stateKey) {
+function singleDictionaryFieldHtml(stateKey, options = {}) {
   const config = SINGLE_FIELDS[stateKey];
+  const customValue = draft[config.customKey] || '';
+  const hasCustomValue = Boolean(singleLine(customValue));
+  const isOpen = hasCustomValue || openCustomDisclosures.has(stateKey);
+  const className = options.extraClass ? `field ${options.extraClass}` : 'field';
   return `
-    <div class="field">
-      <label for="${config.inputId}">${escapeHtml(config.label)}</label>
+    <div class="${className}">
+      ${
+        stateKey === 'inventories'
+          ? `<div class="field-head">
+               <label for="${config.inputId}">${escapeHtml(config.label)}</label>
+               <a class="link-small" href="#/settings/templates/inventory">Керувати номерами</a>
+             </div>`
+          : `<label for="${config.inputId}">${escapeHtml(config.label)}</label>`
+      }
       <div id="${config.comboId}"></div>
-      <label class="sub-label" for="${config.customId}">Інший варіант</label>
-      <input class="input" id="${config.customId}" type="text" maxlength="300"
-        data-custom-single="${stateKey}" value="${escapeAttr(draft[config.customKey])}"
-        placeholder="${escapeAttr(config.customPlaceholder)}">
-      <div class="custom-actions">
-        <button type="button" class="btn btn-ghost btn-small" data-save-custom="${stateKey}">
-          ${icon('plus')} ${escapeHtml(config.saveLabel)}
-        </button>
-        ${
-          stateKey === 'inventories'
-            ? `<span class="field-hint" id="inventory-save-hint">${escapeHtml(inventorySaveHintText())}</span>
-               <a class="link-small" href="#/settings/templates/inventory">Керувати номерами</a>`
-            : ''
-        }
-      </div>
+      ${customDisclosureHtml({
+        key: stateKey,
+        isOpen,
+        hasValue: hasCustomValue,
+        inputHtml: `
+          <label class="sub-label" for="${config.customId}">Власний варіант</label>
+          <input class="input" id="${config.customId}" type="text" maxlength="300"
+            data-custom-single="${stateKey}" value="${escapeAttr(customValue)}"
+            placeholder="${escapeAttr(config.customPlaceholder)}">
+        `,
+        buttonAttr: `data-save-custom="${stateKey}"`,
+        buttonLabel: config.saveLabel,
+        hintHtml: stateKey === 'inventories' ? escapeHtml(inventorySaveHintText()) : '',
+        hintId: stateKey === 'inventories' ? 'inventory-save-hint' : ''
+      })}
     </div>
   `;
 }
@@ -566,6 +651,7 @@ export function disposeEntryForm() {
   draft = null;
   activeDirty = false;
   currentCombos = {};
+  openCustomDisclosures = new Set();
 }
 
 export function renderEntryForm(container, options = {}) {
@@ -626,7 +712,7 @@ export function renderEntryForm(container, options = {}) {
       <section class="card form-section">
         <div class="section-head">
           <span class="section-num">1</span>
-          <div><h2>Облік</h2><p>Дати, локація та вид обслуговування</p></div>
+          <div><h2>Облік</h2><p>Дати та локація</p></div>
         </div>
         <div class="field-grid">
           <div class="field">
@@ -639,30 +725,34 @@ export function renderEntryForm(container, options = {}) {
             <input class="input" type="date" id="repairDate" data-field="repairDate" value="${escapeAttr(draft.repairDate)}" required>
             <span class="field-hint" id="repairDate-display">${escapeHtml(displayDate(draft.repairDate) || 'Оберіть дату')}</span>
           </div>
-          ${singleDictionaryFieldHtml('locations')}
-          ${singleDictionaryFieldHtml('serviceTypes')}
+          ${singleDictionaryFieldHtml('locations', { extraClass: 'span-2' })}
         </div>
       </section>
 
       <section class="card form-section">
         <div class="section-head">
           <span class="section-num">2</span>
-          <div><h2>Обладнання</h2><p>Назва та інвентарний номер</p></div>
+          <div><h2>Обладнання</h2><p>Вид обслуговування, назва та інвентарний номер</p></div>
         </div>
         <div class="field-grid">
+          ${singleDictionaryFieldHtml('serviceTypes', { extraClass: 'span-2' })}
           <div class="field">
             <label for="equipment-input">Найменування обладнання</label>
             <div id="equipment-combo"></div>
-            <label class="sub-label" for="equipment-custom">Інший варіант</label>
-            <input class="input" id="equipment-custom" type="text" maxlength="300"
-              data-custom-single="equipment" value="${escapeAttr(draft.equipmentCustom)}"
-              placeholder="Власна назва обладнання">
-            <div class="custom-actions">
-              <button type="button" class="btn btn-ghost btn-small" data-save-custom="equipment">
-                ${icon('plus')} Зберегти обладнання в довідник
-              </button>
-              <span class="field-hint">Власна назва замінить вибрану. Шаблони залишаться від вибраного обладнання.</span>
-            </div>
+            ${customDisclosureHtml({
+              key: 'equipment',
+              isOpen: Boolean(singleLine(draft.equipmentCustom)),
+              hasValue: Boolean(singleLine(draft.equipmentCustom)),
+              inputHtml: `
+                <label class="sub-label" for="equipment-custom">Власна назва обладнання</label>
+                <input class="input" id="equipment-custom" type="text" maxlength="300"
+                  data-custom-single="equipment" value="${escapeAttr(draft.equipmentCustom)}"
+                  placeholder="Власна назва обладнання">
+              `,
+              buttonAttr: 'data-save-custom="equipment"',
+              buttonLabel: 'Зберегти обладнання в довідник',
+              hintHtml: 'Власна назва замінить вибрану. Шаблони залишаться від вибраного обладнання.'
+            })}
           </div>
           ${singleDictionaryFieldHtml('inventories')}
         </div>
@@ -716,9 +806,12 @@ export function renderEntryForm(container, options = {}) {
   bindFormEvents(container, { editing, copying });
   bindBeforeUnload();
 
-  if (options.focusEquipment) {
+  const shouldFocusServiceType = options.focusServiceType ?? (!editing && !copying);
+  if (shouldFocusServiceType) {
     requestAnimationFrame(() => {
-      document.getElementById('equipment-input')?.focus();
+      if (!document.querySelector('dialog[open]')) {
+        currentCombos.serviceTypes?.focus({ preventScroll: true, open: false });
+      }
     });
   }
 }
@@ -763,6 +856,7 @@ function bindFormEvents(container, { editing, copying }) {
         if (config) draft[config.customKey] = target.value;
       }
       refreshCustomSaveButton(key);
+      syncCustomDisclosureState(key, Boolean(singleLine(target.value)));
       markDirty();
       clearFormAlert();
       return;
@@ -773,6 +867,7 @@ function bindFormEvents(container, { editing, copying }) {
       const config = TEMPLATE_KINDS[kind];
       if (config) draft[config.customKey] = target.value;
       refreshTemplateSaveButton(kind);
+      syncCustomDisclosureState(`template-${kind}`, Boolean(cleanMultiline(target.value)));
       markDirty();
       clearFormAlert();
       return;
@@ -815,7 +910,33 @@ function bindFormEvents(container, { editing, copying }) {
     }
   });
 
+  form.addEventListener(
+    'toggle',
+    (event) => {
+      const details = event.target;
+      if (!details?.matches?.('[data-custom-disclosure]')) return;
+      const key = details.dataset.customDisclosure;
+      if (!key) return;
+      if (details.open) openCustomDisclosures.add(key);
+      else openCustomDisclosures.delete(key);
+    },
+    true
+  );
+
   form.addEventListener('click', async (event) => {
+    const disclosureToggle = event.target.closest('.custom-disclosure-toggle');
+    if (disclosureToggle) {
+      const details = disclosureToggle.closest('[data-custom-disclosure]');
+      if (details) {
+        requestAnimationFrame(() => {
+          if (details.open) {
+            details.querySelector('input, textarea')?.focus();
+          }
+        });
+      }
+      return;
+    }
+
     const closeSaved = event.target.closest('#saved-banner-close');
     if (closeSaved) {
       lastSavedMessage = '';
@@ -848,7 +969,7 @@ function bindFormEvents(container, { editing, copying }) {
         });
         if (!confirmed) return;
       }
-      renderEntryForm(container, { focusEquipment: true });
+      renderEntryForm(container, { focusServiceType: true });
       return;
     }
 
@@ -925,6 +1046,7 @@ async function saveTemplateToDictionary(kind, button) {
       draft[config.formKey].push({ id: item.id, text: item.text });
     }
     draft[config.customKey] = '';
+    openCustomDisclosures.delete(`template-${kind}`);
     renderTemplateGroups();
     markDirty();
     window.dispatchEvent(new CustomEvent('workjournal:data-changed'));
@@ -1005,11 +1127,13 @@ async function saveSingleToDictionary(key, button) {
         refreshInventorySaveHint();
       }
       renderTemplateGroups();
+      syncCustomDisclosureState('equipment', false, { close: true });
     } else {
       draft[config.draftKey] = item[field] || item.name;
       draft[config.customKey] = '';
       if (input) input.value = '';
       mountDictionaryCombo(stateKey);
+      syncCustomDisclosureState(stateKey, false, { close: true });
     }
     refreshCustomSaveButton(key);
     markDirty();
@@ -1113,7 +1237,7 @@ async function saveEntry(container, { editing, copying }) {
     toast(message, 'success');
     renderEntryForm(container, {
       savedMessage: message,
-      focusEquipment: true
+      focusServiceType: true
     });
   } catch (error) {
     showFormAlert(error.message || 'Не вдалося зберегти запис. Спробуйте ще раз.');

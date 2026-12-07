@@ -782,10 +782,19 @@ svg {
 }
 
 .field>label,
+.field-head>label,
 .field-label {
   color: var(--ink-soft);
   font-size: 12.5px;
   font-weight: 650;
+}
+
+.field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .field-hint {
@@ -1221,6 +1230,81 @@ input[type="search"]::-webkit-search-cancel-button {
   flex-direction: column;
   gap: 6px;
   margin-top: 12px;
+}
+
+.custom-disclosure {
+  margin-top: 4px;
+}
+
+.template-block .custom-disclosure {
+  margin-top: 10px;
+}
+
+.custom-disclosure-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.custom-disclosure-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.custom-disclosure-toggle:hover,
+.custom-disclosure-toggle:focus-visible {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  outline: none;
+}
+
+.custom-disclosure[open] > .custom-disclosure-toggle {
+  border-style: solid;
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink-soft);
+}
+
+.custom-disclosure-caret {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.custom-disclosure[open] > .custom-disclosure-toggle .custom-disclosure-caret {
+  transform: rotate(90deg);
+}
+
+.custom-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.template-block .custom-disclosure-body {
+  background: var(--surface);
+}
+
+.custom-disclosure-body .sub-label {
+  margin-top: 0;
 }
 
 .custom-actions {
@@ -1860,6 +1944,33 @@ input[type="search"]::-webkit-search-cancel-button {
   gap: 9px;
   flex-wrap: wrap;
   margin: 18px 0 16px;
+}
+
+.export-guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.export-guide-body p {
+  margin: 0;
+}
+
+.export-guide-body .export-guide-title {
+  margin-top: 2px;
+}
+
+.export-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.export-guide-note {
+  font-size: 12.5px;
 }
 
 .preview-card {
