@@ -247,7 +247,7 @@ export function renderExport(container) {
             <li>Виділіть клітинку або діапазон, який уже має потрібне оформлення.</li>
             <li>Натисніть <strong>Ctrl+C</strong>.</li>
             <li>Виділіть діапазон, куди потрібно перенести оформлення.</li>
-            <li>На вкладці <strong>Home</strong> виберіть <strong>Paste → Paste Special → Paste Formatting</strong>.</li>
+            <li>На вкладці <strong>Home</strong> виберіть <strong>Paste → Paste Formatting</strong>.</li>
           </ol>
           <p class="export-guide-note"><strong>Важливо:</strong> так перенесуться колір заливки, колір і тип шрифту, межі, вирівнювання, числовий формат (дата, валюта, відсотки тощо) та інші параметри форматування. Якщо перенести оформлення на порожні рядки до <strong>Ctrl+V</strong>, підхопляться також формати <strong>Text</strong> і <strong>[h]:mm:ss</strong>.</p>
         </div>
