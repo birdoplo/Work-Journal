@@ -2,7 +2,7 @@
 // Внутрішні ключі полів не змінюються, навіть якщо користувач перейменує
 // заголовки стовпчиків у налаштуваннях.
 
-export const APP_VERSION = '1.0.27';
+export const APP_VERSION = '1.0.28';
 export const DB_NAME = 'work-journal';
 export const DB_VERSION = 1;
 
@@ -36,7 +36,7 @@ export const COLUMNS = [
   { key: 'responsible', defaultLabel: 'Відповідальний за виконані роботи' },
   { key: 'notes', defaultLabel: 'Примітки' },
   { key: 'downtime', defaultLabel: 'Простій' },
-  { key: 'workTime', defaultLabel: 'Час виконання рем.' }
+  { key: 'workTime', defaultLabel: 'Час виконання ремонту' }
 ];
 
 export const DEFAULT_COLUMN_LABELS = COLUMNS.map((column) => column.defaultLabel);

@@ -773,7 +773,7 @@ export function renderEntryForm(container, options = {}) {
         </div>
         <div class="field-grid">
           ${durationFieldHtml('downtime', 'Простій', draft.downtimeSec)}
-          ${durationFieldHtml('workTime', 'Час виконання рем.', draft.workTimeSec)}
+          ${durationFieldHtml('workTime', 'Час виконання ремонту', draft.workTimeSec)}
           <div class="field span-2">
             <label for="responsible">Відповідальний за виконані роботи</label>
             <input class="input" type="text" id="responsible" data-field="responsible" maxlength="120"
@@ -1170,7 +1170,7 @@ async function saveEntry(container, { editing, copying }) {
   for (const kind of ['downtime', 'workTime']) {
     const parts = readDurationParts(kind);
     const error = validateDurationParts(parts.hours, parts.minutes, parts.seconds);
-    if (error) errors.push(`${kind === 'downtime' ? 'Простій' : 'Час виконання'}: ${error}`);
+    if (error) errors.push(`${kind === 'downtime' ? 'Простій' : 'Час виконання ремонту'}: ${error}`);
     else durations[kind] = secondsFromParts(parts.hours, parts.minutes, parts.seconds);
   }
 
