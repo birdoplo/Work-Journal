@@ -1319,46 +1319,74 @@ input[type="search"]::-webkit-search-cancel-button {
   min-width: 180px;
 }
 
-/* Введення тривалості колесами — «Простій» і «Час виконання ремонту». */
-.duration-preview {
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
+/* Розділ 4 форми — тривалості колесами та відповідальний. */
+.time-responsible-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
 }
 
-.duration-field {
-  min-width: 0;
-}
-
-.duration-head {
+.time-subcard {
   display: flex;
-  align-items: baseline;
+  flex-direction: column;
+  min-width: 0;
+  padding: 15px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.time-subcard-head {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  min-height: 28px;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
 }
 
-.duration-head .duration-preview {
+.time-subcard-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.duration-preview {
   flex: none;
-  margin-left: 0;
+  padding: 3px 9px;
+  border: 1px solid #c6d7f2;
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
 }
 
 .duration-picker {
   position: relative;
-  padding-top: 2px;
+  margin-top: auto;
+  margin-bottom: auto;
 }
 
 .duration-wheels {
   display: flex;
+  align-items: flex-end;
   justify-content: center;
-  gap: 10px;
+  gap: 5px;
 }
 
 .duration-wheel-col {
+  flex: 1 1 0;
+  max-width: 80px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1376,13 +1404,28 @@ input[type="search"]::-webkit-search-cancel-button {
 
 .duration-wheel-shell {
   position: relative;
-  width: 80px;
+  width: 100%;
   height: 100px;
   overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
-  background: var(--surface-2);
+  background: var(--surface);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.duration-wheel-sep {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 10px;
+  height: 100px;
+  padding-bottom: 2px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  user-select: none;
 }
 
 .duration-wheel-col[aria-expanded="true"] .duration-wheel-shell {
@@ -1453,7 +1496,7 @@ input[type="search"]::-webkit-search-cancel-button {
   top: 0;
   left: 50%;
   z-index: 55;
-  width: min(340px, 100%);
+  width: min(340px, calc(100% + 16px));
   margin: 0;
   padding: 8px;
   border: 1px solid var(--line-strong);
@@ -1535,13 +1578,51 @@ input[type="search"]::-webkit-search-cancel-button {
   outline-offset: 1px;
 }
 
-@media (max-width: 420px) {
-  .duration-wheels {
-    gap: 8px;
+.duration-shared-hint {
+  margin: -2px 0 4px;
+}
+
+.responsible-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (min-width: 700px) {
+  .time-responsible-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
   }
 
-  .duration-wheel-shell {
-    width: 72px;
+  .duration-shared-hint {
+    grid-column: 1 / -1;
+    margin: -4px 0 2px;
+  }
+
+  .responsible-card {
+    grid-column: 1 / -1;
+  }
+
+  .responsible-body {
+    display: grid;
+    grid-template-columns: minmax(220px, 400px) minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+  }
+}
+
+@media (max-width: 420px) {
+  .time-subcard {
+    padding: 13px 12px 14px;
+  }
+
+  .duration-wheels {
+    gap: 3px;
+  }
+
+  .duration-wheel-sep {
+    width: 8px;
+    font-size: 16px;
   }
 }
 

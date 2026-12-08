@@ -823,15 +823,17 @@ function mountAllCombos() {
 function durationFieldHtml(kind, label, seconds) {
   const parts = durationParts(seconds);
   return `
-    <div class="field duration-field" data-duration-field="${kind}">
-      <div class="duration-head">
-        <span class="field-label">${escapeHtml(label)}</span>
+    <div class="time-subcard duration-field" data-duration-field="${kind}">
+      <div class="time-subcard-head">
+        <span class="time-subcard-title">${escapeHtml(label)}</span>
         <span class="duration-preview" id="${kind}-preview">${formatDuration(seconds)}</span>
       </div>
       <div class="duration-picker" data-duration-picker="${kind}">
         <div class="duration-wheels">
           ${durationWheelHtml(label, 'hours')}
+          <span class="duration-wheel-sep" aria-hidden="true">:</span>
           ${durationWheelHtml(label, 'minutes')}
+          <span class="duration-wheel-sep" aria-hidden="true">:</span>
           ${durationWheelHtml(label, 'seconds')}
         </div>
         <div class="duration-grid-popover" data-duration-popover hidden>
@@ -850,7 +852,6 @@ function durationFieldHtml(kind, label, seconds) {
       <input type="hidden" data-duration="${kind}" data-part="hours" value="${parts.hours}">
       <input type="hidden" data-duration="${kind}" data-part="minutes" value="${parts.minutes}">
       <input type="hidden" data-duration="${kind}" data-part="seconds" value="${parts.seconds}">
-      <span class="field-hint">Клік по колесу — сітка чисел. Формат ГГ:ХХ:СС, години можуть бути більшими за 24.</span>
     </div>
   `;
 }
@@ -1021,14 +1022,21 @@ export function renderEntryForm(container, options = {}) {
           <span class="section-num">4</span>
           <div><h2>Час і відповідальний</h2><p>Тривалість простою, час ремонту та прізвище</p></div>
         </div>
-        <div class="field-grid">
+        <div class="time-responsible-grid">
           ${durationFieldHtml('downtime', 'Простій', draft.downtimeSec)}
           ${durationFieldHtml('workTime', 'Час виконання ремонту', draft.workTimeSec)}
-          <div class="field span-2">
-            <label for="responsible">Відповідальний за виконані роботи</label>
-            <input class="input" type="text" id="responsible" data-field="responsible" maxlength="120"
-              value="${escapeAttr(draft.responsible)}" placeholder="Прізвище">
-            <span class="field-hint">Підставляється з налаштувань. У цьому записі прізвище можна змінити — історичні записи не змінюються.</span>
+          <p class="field-hint duration-shared-hint">
+            Клік по колесу — сітка чисел. Формат ГГ:ХХ:СС, години можуть бути більшими за 24.
+          </p>
+          <div class="time-subcard responsible-card">
+            <div class="time-subcard-head">
+              <label class="time-subcard-title" for="responsible">Відповідальний за виконані роботи</label>
+            </div>
+            <div class="responsible-body">
+              <input class="input" type="text" id="responsible" data-field="responsible" maxlength="120"
+                value="${escapeAttr(draft.responsible)}" placeholder="Прізвище">
+              <span class="field-hint">Підставляється з налаштувань. У цьому записі прізвище можна змінити — історичні записи не змінюються.</span>
+            </div>
           </div>
         </div>
       </section>
