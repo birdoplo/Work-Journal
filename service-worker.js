@@ -2,7 +2,7 @@
 // IndexedDB, де зберігається журнал, цей файл не торкається.
 
 const CACHE_PREFIX = 'work-journal-';
-const CACHE_NAME = `${CACHE_PREFIX}1.0.30`;
+const CACHE_NAME = `${CACHE_PREFIX}1.0.31`;
 const PRECACHE = [
   './',
   './index.html',
@@ -74,6 +74,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {
+    // Чорновики з drafts/ не є частиною застосунку — віддаємо їх із мережі.
+    if (url.pathname.includes('/drafts/')) return;
     event.respondWith(
       caches.match('./index.html').then((cached) => {
         if (cached) return cached;

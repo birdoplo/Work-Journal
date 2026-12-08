@@ -86,6 +86,7 @@ let activeDirty = false;
 let beforeUnloadHandler = null;
 let lastSavedMessage = '';
 let savedMessageToken = 0;
+let durationPickerCleanups = [];
 
 export function isEntryFormDirty() {
   return Boolean(draft && activeDirty);
@@ -225,6 +226,251 @@ function updateDurationPreview(kind) {
   if (kind === 'workTime') draft.workTimeSec = total;
   const preview = document.getElementById(`${kind}-preview`);
   if (preview) preview.textContent = formatDuration(total);
+}
+
+const DURATION_PARTS = ['hours', 'minutes', 'seconds'];
+const DURATION_PART_LABELS = {
+  hours: 'Години',
+  minutes: 'Хвилини',
+  seconds: 'Секунди'
+};
+const DURATION_ITEM_HEIGHT = 30;
+const DURATION_LIMITS = { hours: 99, minutes: 59, seconds: 59 };
+
+function durationWheelHtml(label, part) {
+  const partLabel = DURATION_PART_LABELS[part];
+  return `
+    <div class="duration-wheel-col" data-duration-open="${part}" aria-expanded="false">
+      <span class="duration-wheel-label">${partLabel}</span>
+      <div class="duration-wheel-shell">
+        <div class="duration-wheel-band"></div>
+        <div class="duration-wheel" data-duration-wheel="${part}"
+          aria-label="${escapeAttr(label)}: ${partLabel.toLowerCase()}"></div>
+      </div>
+    </div>
+  `;
+}
+
+function initDurationPicker(picker) {
+  const kind = picker.dataset.durationPicker;
+  const field = picker.closest('[data-duration-field]');
+  if (!kind || !field) return;
+
+  const wheels = {};
+  const columns = {};
+  const grids = {};
+  const inputs = {};
+  DURATION_PARTS.forEach((part) => {
+    wheels[part] = picker.querySelector(`[data-duration-wheel="${part}"]`);
+    columns[part] = picker.querySelector(`[data-duration-open="${part}"]`);
+    grids[part] = picker.querySelector(`[data-duration-grid="${part}"]`);
+    inputs[part] = field.querySelector(
+      `input[data-duration="${kind}"][data-part="${part}"]`
+    );
+  });
+
+  const popover = picker.querySelector('[data-duration-popover]');
+  const gridTitle = picker.querySelector('[data-duration-grid-title]');
+  if (
+    !popover ||
+    !DURATION_PARTS.every((part) => wheels[part] && grids[part] && inputs[part])
+  ) {
+    return;
+  }
+
+  const initial = {
+    hours: Math.max(0, Math.floor(Number(inputs.hours.value) || 0)),
+    minutes: Math.max(0, Math.floor(Number(inputs.minutes.value) || 0)),
+    seconds: Math.max(0, Math.floor(Number(inputs.seconds.value) || 0))
+  };
+  // Нові записи обмежені 0–99 год; наявні більші значення лишаються
+  // доступними в колесі (до 999 год), щоб редагування їх не втратило.
+  const limits = {
+    hours: Math.max(DURATION_LIMITS.hours, Math.min(999, initial.hours)),
+    minutes: DURATION_LIMITS.minutes,
+    seconds: DURATION_LIMITS.seconds
+  };
+  const state = {
+    hours: Math.min(initial.hours, limits.hours),
+    minutes: Math.min(initial.minutes, limits.minutes),
+    seconds: Math.min(initial.seconds, limits.seconds)
+  };
+
+  function paint() {
+    DURATION_PARTS.forEach((part) => {
+      wheels[part]?.querySelectorAll('.duration-wheel-item').forEach((item) => {
+        item.classList.toggle(
+          'is-active',
+          Number(item.dataset.index) === state[part]
+        );
+      });
+      grids[part]?.querySelectorAll('.duration-grid-cell').forEach((cell) => {
+        const active = Number(cell.dataset.value) === state[part];
+        cell.classList.toggle('is-active', active);
+        cell.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+    });
+  }
+
+  function writeInput(part) {
+    inputs[part].value = String(state[part]);
+  }
+
+  function commit(part) {
+    writeInput(part);
+    paint();
+    updateDurationPreview(kind);
+    markDirty();
+    clearFormAlert();
+  }
+
+  function centerActiveCell(part) {
+    const grid = grids[part];
+    if (!grid) return;
+    const active = grid.querySelector('.duration-grid-cell.is-active');
+    if (!active) return;
+    const gridRect = grid.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    const offset = activeRect.top - gridRect.top;
+    grid.scrollTop = Math.max(
+      0,
+      grid.scrollTop + offset - (grid.clientHeight - activeRect.height) / 2
+    );
+  }
+
+  function openGrid(part) {
+    if (gridTitle) {
+      gridTitle.textContent = `${DURATION_PART_LABELS[part]} · 0–${limits[part]}`;
+    }
+    DURATION_PARTS.forEach((name) => {
+      if (grids[name]) grids[name].hidden = name !== part;
+      columns[name]?.setAttribute('aria-expanded', name === part ? 'true' : 'false');
+    });
+    popover.hidden = false;
+    centerActiveCell(part);
+  }
+
+  function closeGrid() {
+    popover.hidden = true;
+    DURATION_PARTS.forEach((name) => {
+      columns[name]?.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  DURATION_PARTS.forEach((part) => {
+    const grid = grids[part];
+    for (let i = 0; i <= limits[part]; i += 1) {
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = 'duration-grid-cell';
+      cell.dataset.value = String(i);
+      cell.textContent = String(i).padStart(2, '0');
+      cell.setAttribute('role', 'option');
+      cell.addEventListener('click', () => {
+        state[part] = i;
+        wheels[part].scrollTo({
+          top: (limits[part] + 1 + i) * DURATION_ITEM_HEIGHT
+        });
+        commit(part);
+        closeGrid();
+      });
+      grid.appendChild(cell);
+    }
+  });
+
+  DURATION_PARTS.forEach((part) => {
+    const wheel = wheels[part];
+    const count = limits[part] + 1;
+    const top = document.createElement('div');
+    top.className = 'duration-wheel-spacer';
+    wheel.appendChild(top);
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      for (let i = 0; i < count; i += 1) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'duration-wheel-item';
+        item.dataset.index = String(i);
+        item.textContent = String(i).padStart(2, '0');
+        item.addEventListener('click', () => {
+          state[part] = i;
+          wheel.scrollTo({ top: (count + i) * DURATION_ITEM_HEIGHT });
+          commit(part);
+          openGrid(part);
+        });
+        wheel.appendChild(item);
+      }
+    }
+    const bottom = document.createElement('div');
+    bottom.className = 'duration-wheel-spacer';
+    wheel.appendChild(bottom);
+
+    wheel.scrollTop = (count + state[part]) * DURATION_ITEM_HEIGHT;
+
+    let ticking = false;
+    wheel.addEventListener(
+      'scroll',
+      () => {
+        if (ticking) return;
+        ticking = true;
+        window.requestAnimationFrame(() => {
+          ticking = false;
+          const raw = Math.round(wheel.scrollTop / DURATION_ITEM_HEIGHT);
+          const index = ((raw % count) + count) % count;
+          if (raw < count || raw >= count * 2) {
+            wheel.scrollTop = (count + index) * DURATION_ITEM_HEIGHT;
+          }
+          if (state[part] !== index) {
+            state[part] = index;
+            commit(part);
+          }
+        });
+      },
+      { passive: true }
+    );
+
+    let lastWheel = 0;
+    wheel.addEventListener(
+      'wheel',
+      (event) => {
+        if (!event.deltaY) return;
+        event.preventDefault();
+        const now = performance.now();
+        if (now - lastWheel < 90) return;
+        lastWheel = now;
+        const step = event.deltaY > 0 ? 1 : -1;
+        const raw = Math.round(wheel.scrollTop / DURATION_ITEM_HEIGHT);
+        const target = raw + step;
+        wheel.scrollTo({ top: target * DURATION_ITEM_HEIGHT, behavior: 'auto' });
+        const index = ((target % count) + count) % count;
+        if (state[part] !== index) {
+          state[part] = index;
+          commit(part);
+        }
+      },
+      { passive: false }
+    );
+  });
+
+  picker.querySelector('[data-duration-grid-close]')?.addEventListener('click', closeGrid);
+
+  const onDocumentClick = (event) => {
+    if (!picker.contains(event.target)) closeGrid();
+  };
+  const onDocumentKeydown = (event) => {
+    if (event.key === 'Escape') closeGrid();
+  };
+  document.addEventListener('click', onDocumentClick);
+  document.addEventListener('keydown', onDocumentKeydown);
+  durationPickerCleanups.push(() => {
+    document.removeEventListener('click', onDocumentClick);
+    document.removeEventListener('keydown', onDocumentKeydown);
+  });
+
+  paint();
+}
+
+function initDurationPickers(container) {
+  container.querySelectorAll('[data-duration-picker]').forEach(initDurationPicker);
 }
 
 function customSaveButton(key) {
@@ -577,32 +823,34 @@ function mountAllCombos() {
 function durationFieldHtml(kind, label, seconds) {
   const parts = durationParts(seconds);
   return `
-    <div class="field">
-      <span class="field-label">${escapeHtml(label)}</span>
-      <div class="duration-input" data-duration-group="${kind}">
-        <div class="duration-part">
-          <input class="input duration-number" type="number" inputmode="numeric" min="0" max="999999" step="1"
-            data-duration="${kind}" data-part="hours" value="${parts.hours}"
-            aria-label="${escapeAttr(label)}: години">
-          <span>год</span>
-        </div>
-        <span class="duration-colon">:</span>
-        <div class="duration-part">
-          <input class="input duration-number" type="number" inputmode="numeric" min="0" max="59" step="1"
-            data-duration="${kind}" data-part="minutes" value="${parts.minutes}"
-            aria-label="${escapeAttr(label)}: хвилини">
-          <span>хв</span>
-        </div>
-        <span class="duration-colon">:</span>
-        <div class="duration-part">
-          <input class="input duration-number" type="number" inputmode="numeric" min="0" max="59" step="1"
-            data-duration="${kind}" data-part="seconds" value="${parts.seconds}"
-            aria-label="${escapeAttr(label)}: секунди">
-          <span>с</span>
-        </div>
+    <div class="field duration-field" data-duration-field="${kind}">
+      <div class="duration-head">
+        <span class="field-label">${escapeHtml(label)}</span>
         <span class="duration-preview" id="${kind}-preview">${formatDuration(seconds)}</span>
       </div>
-      <span class="field-hint">Формат ГГ:ХХ:СС. Години можуть бути більшими за 24.</span>
+      <div class="duration-picker" data-duration-picker="${kind}">
+        <div class="duration-wheels">
+          ${durationWheelHtml(label, 'hours')}
+          ${durationWheelHtml(label, 'minutes')}
+          ${durationWheelHtml(label, 'seconds')}
+        </div>
+        <div class="duration-grid-popover" data-duration-popover hidden>
+          <div class="duration-grid-head">
+            <span data-duration-grid-title>Години · 0–99</span>
+            <button type="button" class="duration-grid-close" data-duration-grid-close aria-label="Закрити">×</button>
+          </div>
+          <div class="duration-grid" data-duration-grid="hours" role="listbox"
+            aria-label="${escapeAttr(label)}: години"></div>
+          <div class="duration-grid" data-duration-grid="minutes" role="listbox"
+            aria-label="${escapeAttr(label)}: хвилини" hidden></div>
+          <div class="duration-grid" data-duration-grid="seconds" role="listbox"
+            aria-label="${escapeAttr(label)}: секунди" hidden></div>
+        </div>
+      </div>
+      <input type="hidden" data-duration="${kind}" data-part="hours" value="${parts.hours}">
+      <input type="hidden" data-duration="${kind}" data-part="minutes" value="${parts.minutes}">
+      <input type="hidden" data-duration="${kind}" data-part="seconds" value="${parts.seconds}">
+      <span class="field-hint">Клік по колесу — сітка чисел. Формат ГГ:ХХ:СС, години можуть бути більшими за 24.</span>
     </div>
   `;
 }
@@ -644,6 +892,8 @@ function singleDictionaryFieldHtml(stateKey, options = {}) {
 }
 
 export function disposeEntryForm() {
+  durationPickerCleanups.forEach((cleanup) => cleanup());
+  durationPickerCleanups = [];
   if (beforeUnloadHandler) {
     window.removeEventListener('beforeunload', beforeUnloadHandler);
     beforeUnloadHandler = null;
@@ -798,6 +1048,7 @@ export function renderEntryForm(container, options = {}) {
   `;
 
   mountAllCombos();
+  initDurationPickers(container);
   renderTemplateGroups();
   setNumberBadge();
   updateDateHint('brokenDate');

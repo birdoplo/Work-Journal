@@ -1,0 +1,1919 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Введення часу — тест варіантів</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#eef2f7; --surface:#fff; --surface-2:#f7f9fc; --surface-3:#edf2f9;
+  --ink:#14213a; --ink-soft:#2a3852; --muted:#64728b;
+  --line:#d8e0eb; --line-strong:#b9c5d6;
+  --primary:#2456a6; --primary-hover:#1b468c; --primary-soft:#e7effc;
+  --success:#1f7a4d; --success-soft:#e5f5ec;
+  --danger:#b83232; --danger-soft:#fbe9e9;
+  --warning:#9a6400; --warning-soft:#fdf2dc;
+  --radius:16px; --radius-sm:10px;
+  --shadow:0 12px 34px -20px rgba(20,33,58,.35);
+  --font:"Segoe UI","SF Pro Text",system-ui,-apple-system,Arial,sans-serif;
+  --mono:"Cascadia Mono","Consolas","SFMono-Regular",monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; min-height:100vh; color:var(--ink); font-family:var(--font); font-size:15px; line-height:1.5;
+  background:radial-gradient(circle at 90% 0%,rgba(36,86,166,.09),transparent 32rem),var(--bg);
+}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+.page{max-width:1320px;margin:0 auto;padding:28px 24px 60px}
+.hero{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap;margin-bottom:16px}
+.eyebrow{color:var(--primary);font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+h1{margin:4px 0 8px;font-size:clamp(26px,3vw,34px);line-height:1.15;letter-spacing:-.02em}
+.hero p{max-width:760px;margin:0;color:var(--muted)}
+.lab-badge{
+  flex:none;padding:10px 14px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);
+  color:var(--primary);font-family:var(--mono);font-size:14px;font-weight:700;letter-spacing:.08em;text-align:center;
+  box-shadow:var(--shadow)
+}
+.lab-badge span{display:block;color:var(--muted);font-size:9px;letter-spacing:.18em;font-weight:600;margin-top:2px}
+.selection-bar{
+  position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin:0 0 18px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;
+  background:rgba(255,255,255,.93);backdrop-filter:blur(10px);box-shadow:var(--shadow)
+}
+.selection-bar .label{color:var(--muted);font-size:12px;font-weight:650}
+.selection-bar strong{color:var(--primary);font-size:13px}
+.selection-bar .spacer{flex:1}
+.btn{
+  border:1px solid var(--line-strong);border-radius:9px;background:var(--surface);padding:7px 11px;
+  color:var(--ink-soft);font-size:12px;font-weight:700;transition:border-color .15s,color .15s,background .15s
+}
+.btn:hover{border-color:var(--primary);color:var(--primary);background:var(--primary-soft)}
+.howto{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:20px}
+.howto div{padding:10px 12px;border:1px dashed var(--line-strong);border-radius:10px;background:var(--surface-2);color:var(--muted);font-size:12.5px}
+.howto b{color:var(--ink-soft)}
+.lab-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));gap:18px;align-items:start}
+.card{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+  padding:18px;transition:border-color .15s,box-shadow .15s
+}
+.card.is-selected{border-color:var(--success);box-shadow:0 0 0 3px var(--success-soft),var(--shadow)}
+.card-baseline{grid-column:1/-1;background:linear-gradient(180deg,#fff,#fbfcfe)}
+.baseline-inner{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(260px,.8fr);gap:18px;align-items:center}
+.baseline-note{padding:10px 12px;border-left:3px solid var(--warning);border-radius:0 8px 8px 0;background:var(--warning-soft);color:var(--muted);font-size:12.5px}
+.baseline-note strong{color:var(--warning)}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.variant-title{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.num{
+  flex:none;width:30px;height:30px;border-radius:9px;background:var(--primary-soft);color:var(--primary);
+  display:grid;place-items:center;font-size:14px;font-weight:800
+}
+.variant-title h2{margin:0 0 3px;font-size:17px;line-height:1.3;letter-spacing:-.01em}
+.variant-title p{margin:0;max-width:56ch;color:var(--muted);font-size:12.5px}
+.badge-recommended{
+  display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;background:var(--success-soft);
+  color:var(--success);font-size:10px;font-weight:800;letter-spacing:.03em;vertical-align:2px
+}
+.choose-btn{
+  flex:none;border:1px solid var(--line-strong);border-radius:9px;background:var(--surface);
+  padding:7px 12px;color:var(--ink-soft);font-size:12px;font-weight:700;
+  transition:border-color .15s,color .15s,background .15s
+}
+.choose-btn:hover{border-color:var(--primary);color:var(--primary);background:var(--primary-soft)}
+.card.is-selected .choose-btn{background:var(--success);border-color:var(--success);color:#fff}
+.duration-input{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 10px;
+  border:1px solid var(--line-strong);border-radius:11px;background:var(--surface);
+  transition:border-color .15s,box-shadow .15s
+}
+.duration-input:focus-within{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.duration-part{display:flex;align-items:baseline;gap:4px;padding:2px 4px;border-radius:8px;transition:background .15s}
+.duration-part:focus-within{background:var(--primary-soft)}
+.duration-number{
+  width:64px;padding:7px 4px;border:none;border-radius:7px;background:transparent;
+  color:var(--ink);font-family:var(--mono);font-size:20px;font-weight:700;text-align:center;
+  font-variant-numeric:tabular-nums;outline:none
+}
+.duration-number::selection{background:var(--primary);color:#fff}
+.duration-part .unit{color:var(--muted);font-size:11px;font-weight:600}
+.colon{color:var(--muted);font-size:18px;font-weight:800}
+.preview{
+  margin-left:auto;padding:5px 9px;border-radius:7px;background:var(--primary-soft);color:var(--primary);
+  font-size:12px;font-weight:700;white-space:nowrap
+}
+.preview.is-flash{animation:flash .35s ease}
+.preview.is-error{background:var(--danger-soft);color:var(--danger)}
+@keyframes flash{50%{background:var(--success-soft);color:var(--success)}}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.chip{
+  min-height:34px;padding:7px 11px;border:1px solid var(--line);border-radius:999px;
+  background:var(--surface-2);color:var(--ink-soft);font-size:12px;font-weight:700;
+  transition:background .12s,border-color .12s,color .12s,transform .08s
+}
+.chip:hover{background:var(--primary-soft);border-color:var(--primary);color:var(--primary)}
+.chip:active{transform:translateY(1px)}
+.chip-clear{margin-left:auto;border-color:transparent;background:transparent;color:var(--muted)}
+.chip-clear:hover{background:var(--danger-soft);border-color:var(--danger);color:var(--danger)}
+.hint{margin:10px 0 0;color:var(--muted);font-size:11.5px;line-height:1.5}
+.result{
+  display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:10px;
+  border-top:1px dashed var(--line);color:var(--muted);font-size:12.5px
+}
+.result code{
+  padding:2px 6px;border-radius:5px;background:var(--surface-3);color:var(--ink);
+  font-family:var(--mono);font-size:14px;font-weight:700
+}
+.result .human{color:var(--primary);font-weight:700}
+.result .secs{color:var(--muted)}
+.segmented-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.segmented-input{
+  width:11.5ch;padding:8px 12px;border:1px solid var(--line-strong);border-radius:11px;background:var(--surface);
+  color:var(--ink);font-family:var(--mono);font-size:26px;font-weight:700;letter-spacing:.04em;
+  text-align:center;font-variant-numeric:tabular-nums;outline:none;cursor:text;
+  transition:border-color .15s,box-shadow .15s
+}
+.segmented-input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.segmented-input::selection{background:var(--primary);color:#fff}
+.smart-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.smart-input{
+  flex:1;min-width:220px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:11px;
+  background:var(--surface);font-size:18px;font-weight:650;outline:none;transition:border-color .15s,box-shadow .15s
+}
+.smart-input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.smart-input.is-invalid{border-color:var(--danger);box-shadow:0 0 0 3px var(--danger-soft)}
+.examples{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:11.5px}
+.examples .chip{min-height:28px;padding:4px 9px;font-size:11px}
+.stepper-display{
+  padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);
+  font-family:var(--mono);font-size:clamp(30px,4vw,40px);font-weight:700;letter-spacing:.04em;
+  text-align:center;font-variant-numeric:tabular-nums
+}
+.stepper-human{margin-top:4px;color:var(--primary);font-size:13px;font-weight:700;text-align:center}
+.stepper-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.step-btn{
+  min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface);
+  color:var(--ink-soft);font-size:13px;font-weight:700;transition:background .12s,border-color .12s,color .12s
+}
+.step-btn:hover{border-color:var(--primary);background:var(--primary-soft);color:var(--primary)}
+.step-btn.minus:hover{border-color:var(--danger);background:var(--danger-soft);color:var(--danger)}
+.step-clear{color:var(--muted)}
+.footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:26px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:11.5px}
+.footer code{font-family:var(--mono);font-size:11px}
+.toast{
+  position:fixed;right:18px;bottom:18px;z-index:50;max-width:min(420px,calc(100vw - 36px));
+  padding:10px 14px;border-radius:10px;background:var(--ink);color:#fff;font-size:12.5px;
+  box-shadow:var(--shadow);opacity:0;transform:translateY(8px);pointer-events:none;
+  transition:opacity .18s,transform .18s
+}
+.toast.is-visible{opacity:1;transform:translateY(0)}
+@media (max-width:1100px){.lab-grid{grid-template-columns:1fr}}
+@media (max-width:900px){
+  .baseline-inner{grid-template-columns:1fr}
+  .howto{grid-template-columns:1fr 1fr}
+}
+@media (max-width:600px){
+  .page{padding:18px 14px 44px}
+  .howto{grid-template-columns:1fr}
+  .card{padding:14px}
+  .duration-number{width:54px;font-size:18px}
+  .segmented-input{font-size:22px}
+  .stepper-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .chip-clear{margin-left:0}
+}
+
+/* --- Варіанти з випадаючими списками --- */
+.section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:24px 0 14px;padding-top:20px;border-top:1px solid var(--line)}
+.section-head h2{margin:0;font-size:22px;letter-spacing:-.01em}
+.section-head p{margin:3px 0 0;max-width:78ch;color:var(--muted);font-size:13px}
+.section-head .source{padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:10.5px;font-weight:650}
+.new-grid{margin-bottom:24px}
+.pop-row{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.pop-field{position:relative;display:flex;flex-direction:column;gap:5px}
+.pop-label{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.pop-trigger{display:flex;align-items:center;gap:10px;min-width:120px;min-height:48px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:11px;background:var(--surface);color:var(--ink);font-family:var(--mono);font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;transition:border-color .15s,box-shadow .15s}
+.pop-trigger:hover{border-color:var(--primary)}
+.pop-trigger[aria-expanded="true"]{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.pop-trigger .caret{margin-left:auto;color:var(--muted);font-size:10px;transition:transform .15s}
+.pop-trigger[aria-expanded="true"] .caret{transform:rotate(180deg)}
+.pop-sep{align-self:center;margin-top:18px;color:var(--muted);font-size:20px;font-weight:800}
+.popover{position:absolute;top:calc(100% + 6px);left:0;z-index:40;width:214px;padding:8px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);box-shadow:0 24px 50px -22px rgba(20,33,58,.5)}
+.popover.wide{width:308px}
+.popover-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 6px;color:var(--muted);font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase}
+.pop-close{border:none;border-radius:6px;background:transparent;padding:4px 7px;color:var(--muted);font-size:16px;line-height:1}
+.pop-close:hover{background:var(--danger-soft);color:var(--danger)}
+.pop-list{display:flex;flex-direction:column;gap:2px;max-height:252px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.pop-item{min-height:38px;padding:6px 10px;border:none;border-radius:8px;background:transparent;text-align:left;font-family:var(--mono);font-size:16px;font-weight:650;color:var(--ink-soft)}
+.pop-item:hover{background:var(--primary-soft);color:var(--primary)}
+.pop-item.is-active{background:var(--primary);color:#fff}
+.pop-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;max-height:252px;overflow:auto;overscroll-behavior:contain;padding:2px}
+.pop-cell{min-height:36px;border:1px solid transparent;border-radius:8px;background:var(--surface-2);font-family:var(--mono);font-size:14px;font-weight:700;color:var(--ink-soft)}
+.pop-cell:hover{border-color:var(--primary);color:var(--primary)}
+.pop-cell.is-active{background:var(--primary);border-color:var(--primary);color:#fff}
+.pop-note{margin:6px 2px 2px;color:var(--muted);font-size:10.5px;line-height:1.45}
+.pop-foot{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;padding-top:7px;border-top:1px solid var(--line)}
+.pop-foot .chip{min-height:30px;padding:4px 9px;font-size:11px}
+.select-field{display:flex;flex-direction:column;gap:5px}
+.select-time{min-height:48px;padding:8px 32px 8px 12px;border:1px solid var(--line-strong);border-radius:11px;background:var(--surface);color:var(--ink);font-family:var(--mono);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.select-time:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.dial-anchor{position:relative}
+.dial-popover{top:calc(100% + 6px)}
+.dial-box{display:flex;flex-direction:column;align-items:center;gap:4px}
+.dial-top{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:700;color:var(--muted)}
+.dial-top b{color:var(--ink);font-size:13px}
+.dial-back{border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:3px 8px;font-size:11px;font-weight:700;color:var(--muted)}
+.dial-back:hover{border-color:var(--primary);color:var(--primary)}
+.dial-canvas{position:relative;width:248px;height:248px;max-width:100%;margin:0 auto}
+.dial-svg{display:block;width:100%;height:100%;touch-action:manipulation;user-select:none}
+.dial-hits{position:absolute;inset:0;pointer-events:none}
+.dial-hit{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;padding:0;border:none;border-radius:50%;background:transparent;cursor:pointer;pointer-events:auto}
+.dial-hit:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.dial-svg text{font-family:var(--mono);font-size:12px;font-weight:700;fill:var(--ink-soft);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.dial-note{margin:2px 0 0;color:var(--muted);font-size:10.5px;text-align:center}
+.dial-quick{display:flex;gap:5px;flex-wrap:wrap;justify-content:center}
+.dial-quick .chip{min-height:30px;padding:4px 9px;font-size:11px}
+.wheel-wrap{display:flex;justify-content:center;gap:10px;padding:6px 0 0}
+.wheel-col{display:flex;flex-direction:column;align-items:center;gap:5px}
+.wheel-label{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.wheel-shell{position:relative;width:80px;height:100px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2);overflow:hidden;transition:border-color .15s,box-shadow .15s}
+.wheel-col[aria-expanded="true"] .wheel-shell{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.wheel-band{position:absolute;left:4px;right:4px;top:34px;z-index:0;height:30px;border:1px solid var(--primary);border-radius:7px;background:var(--primary-soft);pointer-events:none}
+.wheel{position:relative;z-index:1;height:100%;overflow-y:auto;overscroll-behavior:contain;scroll-snap-type:y mandatory;scrollbar-width:none}
+.wheel::-webkit-scrollbar{display:none}
+.wheel-spacer{height:34px}
+.wheel-item{display:grid;place-items:center;width:100%;height:30px;border:none;background:transparent;font-family:var(--mono);font-size:15px;font-weight:700;color:var(--muted);scroll-snap-align:center}
+.wheel-item.is-active{color:var(--primary);font-size:17px}
+.wheel-anchor{position:relative}
+.popover.wide.wheel-grid-popover{position:absolute;top:0;bottom:auto;left:50%;transform:translateX(-50%);width:min(340px,100%);margin:0;z-index:40;box-shadow:0 18px 40px -20px rgba(20,33,58,.5)}
+.wheel-grid-popover .popover-head{font-size:9.5px;padding:0 2px 4px}
+.wheel-grid-popover .pop-grid{max-height:140px;gap:4px;padding:1px}
+.wheel-grid-popover .pop-cell{min-height:30px;font-size:13px;border-radius:7px}
+.wheel-grid-popover[hidden]{display:none}
+@media (max-width:600px){
+  .wheel-wrap{gap:8px}
+  .wheel-shell{width:78px}
+}
+.old-wrap{margin-top:6px}
+.old-summary{cursor:pointer;padding:12px 14px;border:1px dashed var(--line-strong);border-radius:12px;background:var(--surface-2);color:var(--muted);font-size:13px;font-weight:650;list-style:none}
+.old-summary::-webkit-details-marker{display:none}
+.old-summary:hover{border-color:var(--primary);color:var(--primary)}
+.old-wrap[open] .old-summary{margin-bottom:16px}
+@media (max-width:600px){
+  .popover{width:min(214px,calc(100vw - 70px))}
+  .popover.wide{width:min(308px,calc(100vw - 56px))}
+  .dial-canvas{width:224px;height:224px}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div>
+      <div class="eyebrow">Чорновик · drafts/time-input-lab.html</div>
+      <h1>Введення часу: оберіть зручний варіант</h1>
+      <p>Спробуйте тачпадом і клавіатурою. Це окремий чорновик у теці drafts/: він не входить у застосунок, не змінює журнал і не потрапляє в експорт.</p>
+    </div>
+    <div class="lab-badge">LAB<span>time input</span></div>
+  </header>
+
+  <div class="selection-bar" id="selection-bar">
+    <span class="label">Ваш вибір:</span>
+    <strong id="choice-label">ще не обрано</strong>
+    <span class="spacer"></span>
+    <button type="button" class="btn" id="copy-choice" hidden>Скопіювати назву</button>
+    <button type="button" class="btn" id="clear-choice" hidden>Скинути вибір</button>
+  </div>
+
+  <div class="howto">
+    <div><b>1.</b> Клікніть по годинах у варіанті 7 — під полем відкриється список чисел.</div>
+    <div><b>2.</b> Спробуйте сітку (8), циферблат (9) і колесо (10); у 10 клік по колесу відкриває сітку поверх коліс.</div>
+    <div><b>3.</b> Перевірте години понад 24: списки й колесо — до 99, сітка — до 47, циферблат — кнопки +24.</div>
+    <div><b>4.</b> Натисніть «Обрати» на зручному варіанті. Вибір збережеться на цій сторінці.</div>
+  </div>
+
+  <div class="section-head">
+    <div>
+      <h2>Варіанти 6–10: клік по годинах/хвилинах → список чисел</h2>
+      <p>Секунди є у варіанті 10 (колесо + сітка). Години понад 24 підтримуються всюди (у циферблаті — кнопками +24/+48). Натхненно патернами Material 3, iOS та Android.</p>
+    </div>
+    <span class="source">Material 3 · iOS wheels · Android dial</span>
+  </div>
+
+  <div class="lab-grid new-grid">
+    <article class="card" data-variant="native">
+      <div class="card-head">
+        <div class="variant-title">
+          <span class="num">6</span>
+          <div>
+            <h2>Нативні списки <span class="badge-recommended">найпростіше</span></h2>
+            <p>Клік по полю — системний список чисел. Працює з клавіатури, найкраща доступність.</p>
+          </div>
+        </div>
+        <button type="button" class="choose-btn" data-choose="native">Обрати</button>
+      </div>
+      <div class="pop-row">
+        <label class="select-field">
+          <span class="pop-label">Години</span>
+          <select class="select-time" data-native="hours" aria-label="Години"></select>
+        </label>
+        <span class="pop-sep">:</span>
+        <label class="select-field">
+          <span class="pop-label">Хвилини</span>
+          <select class="select-time" data-native="minutes" aria-label="Хвилини"></select>
+        </label>
+      </div>
+      <p class="hint">Години 0–99, хвилини 0–59. Мінус: список хвилин довгий, треба прокручувати.</p>
+      <div class="result" data-result></div>
+    </article>
+
+    <article class="card" data-variant="list">
+      <div class="card-head">
+        <div class="variant-title">
+          <span class="num">7</span>
+          <div>
+            <h2>Випадаючий список <span class="badge-recommended">як у запиті</span></h2>
+            <p>Клік по годинах або хвилинах — великий список чисел під полем. Клік поза закриває.</p>
+          </div>
+        </div>
+        <button type="button" class="choose-btn" data-choose="list">Обрати</button>
+      </div>
+      <div class="pop-row">
+        <div class="pop-field">
+          <span class="pop-label">Години</span>
+          <button type="button" class="pop-trigger" data-list-trigger="hours" aria-expanded="false" aria-haspopup="listbox"><span data-list-value="hours">00</span><span class="caret">▼</span></button>
+          <div class="popover" data-list-popover="hours" hidden>
+            <div class="popover-head"><span>Години</span><button type="button" class="pop-close" data-list-close aria-label="Закрити">✕</button></div>
+            <div class="pop-list" data-list="hours" role="listbox" aria-label="Години"></div>
+            <p class="pop-note">0–99 год. Для 100+ — інший варіант.</p>
+          </div>
+        </div>
+        <span class="pop-sep">:</span>
+        <div class="pop-field">
+          <span class="pop-label">Хвилини</span>
+          <button type="button" class="pop-trigger" data-list-trigger="minutes" aria-expanded="false" aria-haspopup="listbox"><span data-list-value="minutes">00</span><span class="caret">▼</span></button>
+          <div class="popover" data-list-popover="minutes" hidden>
+            <div class="popover-head"><span>Хвилини</span><button type="button" class="pop-close" data-list-close aria-label="Закрити">✕</button></div>
+            <div class="pop-list" data-list="minutes" role="listbox" aria-label="Хвилини"></div>
+            <p class="pop-note">0–59 хв. Прокручується до вибраного.</p>
+          </div>
+        </div>
+      </div>
+      <p class="hint">Найближче до «як в Android»: тап по полю → список. Рядки 38 px, прокрутка всередині списку не рухає сторінку.</p>
+      <div class="result" data-result></div>
+    </article>
+
+    <article class="card" data-variant="grid">
+      <div class="card-head">
+        <div class="variant-title">
+          <span class="num">8</span>
+          <div>
+            <h2>Сітка чисел</h2>
+            <p>Поповер із сіткою: усі години й хвилини видно одразу, менше прокрутки.</p>
+          </div>
+        </div>
+        <button type="button" class="choose-btn" data-choose="grid">Обрати</button>
+      </div>
+      <div class="pop-row">
+        <div class="pop-field">
+          <span class="pop-label">Години</span>
+          <button type="button" class="pop-trigger" data-grid-trigger="hours" aria-expanded="false"><span data-grid-value="hours">00</span><span class="caret">▼</span></button>
+          <div class="popover wide" data-grid-popover="hours" hidden>
+            <div class="popover-head"><span>Години · 0–47</span><button type="button" class="pop-close" data-grid-close aria-label="Закрити">✕</button></div>
+            <div class="pop-grid" data-grid="hours"></div>
+            <p class="pop-note">Для 48+ год скористайтеся списком або колесом.</p>
+          </div>
+        </div>
+        <span class="pop-sep">:</span>
+        <div class="pop-field">
+          <span class="pop-label">Хвилини</span>
+          <button type="button" class="pop-trigger" data-grid-trigger="minutes" aria-expanded="false"><span data-grid-value="minutes">00</span><span class="caret">▼</span></button>
+          <div class="popover wide" data-grid-popover="minutes" hidden>
+            <div class="popover-head"><span>Хвилини · 0–59</span><button type="button" class="pop-close" data-grid-close aria-label="Закрити">✕</button></div>
+            <div class="pop-grid" data-grid="minutes"></div>
+          </div>
+        </div>
+      </div>
+      <p class="hint">Шість колонок, великі клітинки. Хвилини прокручуються всередині поповера.</p>
+      <div class="result" data-result></div>
+    </article>
+
+    <article class="card" data-variant="dial">
+      <div class="card-head">
+        <div class="variant-title">
+          <span class="num">9</span>
+          <div>
+            <h2>Циферблат, як в Android <span class="badge-recommended">цікаве</span></h2>
+            <p>Клік по годинах відкриває циферблат, далі — хвилини. Для 24+ год менш практично.</p>
+          </div>
+        </div>
+        <button type="button" class="choose-btn" data-choose="dial">Обрати</button>
+      </div>
+      <div class="dial-anchor">
+        <div class="pop-row">
+          <div class="pop-field">
+            <span class="pop-label">Години</span>
+            <button type="button" class="pop-trigger" data-dial-open="hours" aria-expanded="false"><span data-dial-hour>00</span><span class="caret">▼</span></button>
+          </div>
+          <span class="pop-sep">:</span>
+          <div class="pop-field">
+            <span class="pop-label">Хвилини</span>
+            <button type="button" class="pop-trigger" data-dial-open="minutes" aria-expanded="false"><span data-dial-minute>00</span><span class="caret">▼</span></button>
+          </div>
+        </div>
+        <div class="popover wide dial-popover" data-dial-popover hidden>
+          <div class="dial-box">
+            <div class="dial-top"><b data-dial-title>Години</b><button type="button" class="dial-back" data-dial-back hidden>← до годин</button><button type="button" class="pop-close" data-dial-close aria-label="Закрити">✕</button></div>
+            <div class="dial-canvas">
+              <svg class="dial-svg" viewBox="0 0 248 248" data-dial-svg role="img" aria-label="Циферблат для вибору часу"></svg>
+              <div class="dial-hits" data-dial-hits></div>
+            </div>
+            <div class="dial-quick">
+              <button type="button" class="chip" data-dial-add="24">+24 год</button>
+              <button type="button" class="chip" data-dial-add="48">+48 год</button>
+              <button type="button" class="chip chip-clear" data-dial-clear>Очистити</button>
+            </div>
+            <p class="dial-note">Клік по числу: година → хвилини. Будь-яка хвилина.</p>
+          </div>
+        </div>
+      </div>
+      <p class="hint">Години 0–23 на циферблаті; понад 24 — кнопками +24/+48. Дослідження Material кажуть, що для 24-годинного формату цифровий список зрозуміліший.</p>
+      <div class="result" data-result></div>
+    </article>
+
+    <article class="card" data-variant="wheel">
+      <div class="card-head">
+        <div class="variant-title">
+          <span class="num">10</span>
+          <div>
+            <h2>Колесо + сітка <span class="badge-recommended">інтегровано у форму</span></h2>
+            <p>Клік по колесу — сітка чисел поверх коліс. Години 0–99, хвилини й секунди 0–59.</p>
+          </div>
+        </div>
+        <button type="button" class="choose-btn" data-choose="wheel">Обрати</button>
+      </div>
+      <div class="wheel-anchor">
+        <div class="wheel-wrap">
+          <div class="wheel-col" data-wheel-open="hours" aria-expanded="false">
+            <span class="wheel-label">Години</span>
+            <div class="wheel-shell"><div class="wheel-band"></div><div class="wheel" data-wheel="hours" aria-label="Години"></div></div>
+          </div>
+          <div class="wheel-col" data-wheel-open="minutes" aria-expanded="false">
+            <span class="wheel-label">Хвилини</span>
+            <div class="wheel-shell"><div class="wheel-band"></div><div class="wheel" data-wheel="minutes" aria-label="Хвилини"></div></div>
+          </div>
+          <div class="wheel-col" data-wheel-open="seconds" aria-expanded="false">
+            <span class="wheel-label">Секунди</span>
+            <div class="wheel-shell"><div class="wheel-band"></div><div class="wheel" data-wheel="seconds" aria-label="Секунди"></div></div>
+          </div>
+        </div>
+        <div class="popover wide wheel-grid-popover" id="wheel-grid-popover" data-wheel-popover hidden>
+          <div class="popover-head">
+            <span data-wheel-grid-title>Години · 0–99</span>
+            <button type="button" class="pop-close" data-wheel-grid-close aria-label="Закрити">✕</button>
+          </div>
+          <div class="pop-grid" data-wheel-grid="hours"></div>
+          <div class="pop-grid" data-wheel-grid="minutes" hidden></div>
+          <div class="pop-grid" data-wheel-grid="seconds" hidden></div>
+        </div>
+      </div>
+      <div class="result" data-result></div>
+    </article>
+  </div>
+
+  <details class="old-wrap">
+    <summary class="old-summary">Попередні варіанти 0–5 (поля без списків) — розгорнути для порівняння</summary>
+  <main class="lab-grid lab-grid-old">
+    <article class="card card-baseline" data-variant="current">
+      <div class="baseline-inner">
+        <div>
+          <div class="card-head">
+            <div class="variant-title">
+              <span class="num">0</span>
+              <div><h2>Як зараз</h2><p>Три числові поля. Для порівняння.</p></div>
+            </div>
+            <button type="button" class="choose-btn" data-choose="current">Обрати</button>
+          </div>
+          <div class="duration-input">
+            <div class="duration-part">
+              <input class="duration-number" type="number" min="0" max="999999" step="1" value="0" data-part="hours" aria-label="Години">
+              <span class="unit">год</span>
+            </div>
+            <span class="colon">:</span>
+            <div class="duration-part">
+              <input class="duration-number" type="number" min="0" max="59" step="1" value="0" data-part="minutes" aria-label="Хвилини">
+              <span class="unit">хв</span>
+            </div>
+            <span class="colon">:</span>
+            <div class="duration-part">
+              <input class="duration-number" type="number" min="0" max="59" step="1" value="0" data-part="seconds" aria-label="Секунди">
+              <span class="unit">с</span>
+            </div>
+            <span class="preview" data-preview>00:00:00</span>
+          </div>
+          <p class="hint">Формат ГГ:ХХ:СС. Години можуть бути більшими за 24.</p>
+        </div>
+        <div class="baseline-note">
+          <strong>Спробуйте:</strong> прокрутіть сторінку тачпадом, коли курсор над полем. У Chrome/Edge колесо може змінити число. Це одна з причин зробити поля текстовими.
+        </div>
+      </div>
+      <div class="result" data-result></div>
+    </article>
+
+    <article class="card" data-variant="B">
+      <div class="card-head">
+        <div class="variant-title">
+          <span class="num">1</span>
+          <div>
+            <h2>Три поля + швидкі кнопки <span class="badge-recommended">рекомендовано</span></h2>
+            <p>Великі поля, автоперехід, перенос 75 хв → 1:15, кнопки для типових значень.</p>
+          </div>
+        </div>
+        <button type="button" class="choose-btn" data-choose="B">Обрати</button>
+      </div>
+      <div class="duration-input" data-group>
+        <div class="duration-part">
+          <input class="duration-number" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" value="00" data-part="hours" aria-label="Години">
+          <span class="unit">год</span>
+        </div>
+        <span class="colon">:</span>
+        <div class="duration-part">
+          <input class="duration-number" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="00" data-part="minutes" aria-label="Хвилини">
+          <span class="unit">хв</span>
+        </div>
+        <span class="colon">:</span>
+        <div class="duration-part">
+          <input class="duration-number" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="00" data-part="seconds" aria-label="Секунди">
+          <span class="unit">с</span>
+        </div>
+        <span class="preview" data-preview>0 хв</span>
+      </div>
+      <div class="chips">
+        <button type="button" class="chip" data-add="300">+5 хв</button>
+        <button type="button" class="chip" data-add="900">+15 хв</button>
+        <button type="button" class="chip" data-add="1800">+30 хв</button>
+        <button type="button" class="chip" data-add="3600">+1 год</button>
+        <button type="button" class="chip" data-add="28800">+8 год</button>
+        <button type="button" class="chip chip-clear" data-clear>Очистити</button>
+      </div>
+      <p class="hint">Після двох цифр у хвилинах/секундах фокус переходить далі. 75 хв стане 1:15. Години не переходять самі — можна ввести 100+.</p>
+      <div class="result" data-result></div>
+    </article>
+
+    <article class="card" data-variant="E">
+      <div class="card-head">
+        <div class="variant-title">
+          <span class="num">2</span>
+          <div><h2>Великі кнопки − / +</h2><p>Без клавіатури: тільки тапи по великих кнопках.</p></div>
+        </div>
+        <button type="button" class="choose-btn" data-choose="E">Обрати</button>
+      </div>
+      <div class="stepper-display" data-stepper-display aria-live="polite">00:00:00</div>
+      <div class="stepper-human" data-stepper-human>0 хв</div>
+      <div class="stepper-grid">
+        <button type="button" class="step-btn minus" data-step="-3600">−1 год</button>
+        <button type="button" class="step-btn minus" data-step="-900">−15 хв</button>
+        <button type="button" class="step-btn minus" data-step="-300">−5 хв</button>
+        <button type="button" class="step-btn" data-step="300">+5 хв</button>
+        <button type="button" class="step-btn" data-step="900">+15 хв</button>
+        <button type="button" class="step-btn" data-step="3600">+1 год</button>
+        <button type="button" class="step-btn" data-step="1800">+30 хв</button>
+        <button type="button" class="step-btn" data-step="28800">+8 год</button>
+        <button type="button" class="step-btn step-clear" data-step-clear>Очистити</button>
+      </div>
+      <p class="hint">Кнопки додають або віднімають. Для точного значення краще поля з варіантів вище.</p>
+      <div class="result" data-result></div>
+    </article>
+
+    <article class="card" data-variant="A">
+      <div class="card-head">
+        <div class="variant-title">
+          <span class="num">3</span>
+          <div><h2>Одне поле 00:00:00 + кнопки</h2><p>Компактно, як у Windows. Клік по сегменту вибирає його.</p></div>
+        </div>
+        <button type="button" class="choose-btn" data-choose="A">Обрати</button>
+      </div>
+      <div class="segmented-row">
+        <input class="segmented-input" type="text" readonly inputmode="numeric" value="00:00:00" data-seg-input aria-label="Тривалість у форматі години хвилини секунди">
+        <span class="preview" data-preview>0 хв</span>
+      </div>
+      <div class="chips">
+        <button type="button" class="chip" data-add="300">+5 хв</button>
+        <button type="button" class="chip" data-add="900">+15 хв</button>
+        <button type="button" class="chip" data-add="1800">+30 хв</button>
+        <button type="button" class="chip" data-add="3600">+1 год</button>
+        <button type="button" class="chip" data-add="28800">+8 год</button>
+        <button type="button" class="chip chip-clear" data-clear>Очистити</button>
+      </div>
+      <p class="hint">Клік по сегменту вибирає його; цифри замінюють; ↑/↓ — крок; «:» — далі. Поле не редагується звичайним способом.</p>
+      <div class="result" data-result></div>
+    </article>
+
+    <article class="card" data-variant="C">
+      <div class="card-head">
+        <div class="variant-title">
+          <span class="num">4</span>
+          <div><h2>Три поля без кнопок</h2><p>Те саме, що варіант 1, але без швидких кнопок.</p></div>
+        </div>
+        <button type="button" class="choose-btn" data-choose="C">Обрати</button>
+      </div>
+      <div class="duration-input" data-group>
+        <div class="duration-part">
+          <input class="duration-number" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" value="00" data-part="hours" aria-label="Години">
+          <span class="unit">год</span>
+        </div>
+        <span class="colon">:</span>
+        <div class="duration-part">
+          <input class="duration-number" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="00" data-part="minutes" aria-label="Хвилини">
+          <span class="unit">хв</span>
+        </div>
+        <span class="colon">:</span>
+        <div class="duration-part">
+          <input class="duration-number" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="00" data-part="seconds" aria-label="Секунди">
+          <span class="unit">с</span>
+        </div>
+        <span class="preview" data-preview>0 хв</span>
+      </div>
+      <div class="chips">
+        <button type="button" class="chip chip-clear" data-clear>Очистити</button>
+      </div>
+      <p class="hint">Ті самі автоперехід і перенос, але без кнопок для типових значень.</p>
+      <div class="result" data-result></div>
+    </article>
+
+    <article class="card" data-variant="D">
+      <div class="card-head">
+        <div class="variant-title">
+          <span class="num">5</span>
+          <div><h2>Розумний рядок</h2><p>Пишете «1:30», «90 хв» або «1,5 год» — поле розпізнає.</p></div>
+        </div>
+        <button type="button" class="choose-btn" data-choose="D">Обрати</button>
+      </div>
+      <div class="smart-row">
+        <input class="smart-input" type="text" placeholder="1:30 або 90 хв" data-smart-input aria-label="Введіть тривалість">
+        <span class="preview" data-preview>—</span>
+      </div>
+      <div class="examples">
+        <span>Приклади:</span>
+        <button type="button" class="chip" data-example="1:30">1:30</button>
+        <button type="button" class="chip" data-example="90 хв">90 хв</button>
+        <button type="button" class="chip" data-example="1,5 год">1,5 год</button>
+        <button type="button" class="chip" data-example="45 хв">45 хв</button>
+        <button type="button" class="chip chip-clear" data-smart-clear>Очистити</button>
+      </div>
+      <p class="hint">1:30 = 1 год 30 хв · 1,5 = 1,5 год · 90 = 90 хв · 1:30:15 = з секундами.</p>
+      <div class="result" data-result></div>
+    </article>
+  </main>
+  </details>
+
+  <footer class="footer">
+    <span>Чорновик у теці drafts/. Не входить у застосунок і не потрапляє в журнал.</span>
+    <span><code>drafts/time-input-lab.html</code></span>
+  </footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function () {
+  'use strict';
+
+  const MAX_SECONDS = 999999 * 3600 + 59 * 60 + 59;
+  const STORAGE_KEY = 'time-input-lab-choice-v1';
+  const VARIANT_NAMES = {
+    current: 'Як зараз',
+    B: 'Три поля + швидкі кнопки',
+    E: 'Великі кнопки −/+',
+    A: 'Одне поле 00:00:00 + кнопки',
+    C: 'Три поля без кнопок',
+    D: 'Розумний рядок',
+    native: 'Нативні списки',
+    list: 'Випадаючий список',
+    grid: 'Сітка чисел',
+    dial: 'Циферблат, як в Android',
+    wheel: 'Колесо + сітка'
+  };
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+  function pad(value, length = 2) {
+    const number = Math.max(0, Math.floor(Number(value) || 0));
+    return String(number).padStart(length, '0');
+  }
+
+  function clampTotal(value) {
+    const number = Math.max(0, Math.floor(Number(value) || 0));
+    return Math.min(MAX_SECONDS, number);
+  }
+
+  function partsFromSeconds(value) {
+    const total = clampTotal(value);
+    return {
+      hours: Math.floor(total / 3600),
+      minutes: Math.floor((total % 3600) / 60),
+      seconds: total % 60
+    };
+  }
+
+  function secondsFromParts(hours, minutes, seconds) {
+    return clampTotal(
+      Math.max(0, Math.floor(Number(hours) || 0)) * 3600 +
+      Math.max(0, Math.floor(Number(minutes) || 0)) * 60 +
+      Math.max(0, Math.floor(Number(seconds) || 0))
+    );
+  }
+
+  function formatDuration(value) {
+    const parts = partsFromSeconds(value);
+    return `${pad(parts.hours)}:${pad(parts.minutes)}:${pad(parts.seconds)}`;
+  }
+
+  function humanDuration(value) {
+    const parts = partsFromSeconds(value);
+    const chunks = [];
+    if (parts.hours) chunks.push(`${parts.hours} год`);
+    if (parts.minutes) chunks.push(`${parts.minutes} хв`);
+    if (parts.seconds) chunks.push(`${parts.seconds} с`);
+    return chunks.length ? chunks.join(' ') : '0 хв';
+  }
+
+  function setResult(element, total) {
+    if (!element) return;
+    const value = clampTotal(total);
+    element.textContent = '';
+    const label = document.createElement('span');
+    label.textContent = 'Результат:';
+    const code = document.createElement('code');
+    code.textContent = formatDuration(value);
+    const human = document.createElement('span');
+    human.className = 'human';
+    human.textContent = humanDuration(value);
+    const seconds = document.createElement('span');
+    seconds.className = 'secs';
+    seconds.textContent = `· ${value} с`;
+    element.append(label, code, human, seconds);
+  }
+
+  function flash(element) {
+    if (!element) return;
+    element.classList.remove('is-flash');
+    void element.offsetWidth;
+    element.classList.add('is-flash');
+  }
+
+  function parseTimeText(text) {
+    let raw = String(text ?? '').trim().toLowerCase().replace(/,/g, '.');
+    if (!raw) return null;
+    raw = raw.replace(/\s+/g, ' ');
+    let match = raw.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+    if (match) {
+      const hours = Number(match[1]);
+      const minutes = Number(match[2]);
+      const seconds = match[3] == null ? 0 : Number(match[3]);
+      if (minutes > 59 || seconds > 59) return null;
+      return clampTotal(hours * 3600 + minutes * 60 + seconds);
+    }
+    match = raw.match(/^(\d+(?:\.\d+)?)\s*(год|г|h)$/);
+    if (match) return clampTotal(Math.round(Number(match[1]) * 3600));
+    match = raw.match(/^(\d+)\s*(хв|м|min|m)$/);
+    if (match) return clampTotal(Number(match[1]) * 60);
+    match = raw.match(/^(\d+)\s*(с|sec|s)$/);
+    if (match) return clampTotal(Number(match[1]));
+    if (/^\d+(?:\.\d+)?$/.test(raw)) {
+      if (raw.includes('.')) return clampTotal(Math.round(Number(raw) * 3600));
+      return clampTotal(Number(raw) * 60);
+    }
+    return null;
+  }
+
+  function storageGet(key) {
+    try { return window.localStorage.getItem(key); } catch { return null; }
+  }
+  function storageSet(key, value) {
+    try { window.localStorage.setItem(key, value); } catch {}
+  }
+  function storageRemove(key) {
+    try { window.localStorage.removeItem(key); } catch {}
+  }
+
+  let toastTimer = null;
+  function toast(message) {
+    const element = $('#toast');
+    if (!element) return;
+    element.textContent = message;
+    element.classList.add('is-visible');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => element.classList.remove('is-visible'), 2400);
+  }
+
+  function initBaseline(card) {
+    if (!card) return;
+    const inputs = $$('.duration-number', card);
+    const preview = $('[data-preview]', card);
+    const result = $('[data-result]', card);
+    function update() {
+      const [hours, minutes, seconds] = inputs.map((input) => Number(input.value || 0));
+      const total = secondsFromParts(hours, minutes, seconds);
+      if (preview) preview.textContent = formatDuration(total);
+      setResult(result, total);
+    }
+    inputs.forEach((input) => input.addEventListener('input', update));
+    update();
+  }
+
+  function initThreeField(card, options = {}) {
+    if (!card) return;
+    const group = $('[data-group]', card);
+    if (!group) return;
+    const preview = $('[data-preview]', card);
+    const result = $('[data-result]', card);
+    const inputs = {
+      hours: $('[data-part="hours"]', group),
+      minutes: $('[data-part="minutes"]', group),
+      seconds: $('[data-part="seconds"]', group)
+    };
+    const order = ['hours', 'minutes', 'seconds'];
+    const unitSeconds = { hours: 3600, minutes: 60, seconds: 1 };
+
+    function digits(value) {
+      return Number(String(value || '').replace(/\D/g, '') || 0);
+    }
+    function readParts() {
+      return {
+        hours: digits(inputs.hours.value),
+        minutes: digits(inputs.minutes.value),
+        seconds: digits(inputs.seconds.value)
+      };
+    }
+    function totalSeconds() {
+      const parts = readParts();
+      return secondsFromParts(parts.hours, parts.minutes, parts.seconds);
+    }
+    function writeParts(parts, { padAll = true } = {}) {
+      inputs.hours.value = padAll ? pad(parts.hours) : String(parts.hours);
+      inputs.minutes.value = padAll ? pad(parts.minutes) : String(parts.minutes);
+      inputs.seconds.value = padAll ? pad(parts.seconds) : String(parts.seconds);
+    }
+    function update() {
+      const total = totalSeconds();
+      if (preview) preview.textContent = humanDuration(total);
+      setResult(result, total);
+    }
+    function focusPart(part) {
+      const input = inputs[part];
+      if (!input) return;
+      input.focus();
+      window.setTimeout(() => input.select(), 0);
+    }
+    function nextPart(part) {
+      const index = order.indexOf(part);
+      if (index < order.length - 1) focusPart(order[index + 1]);
+      else inputs.seconds.blur();
+    }
+    function prevPart(part) {
+      const index = order.indexOf(part);
+      if (index > 0) focusPart(order[index - 1]);
+    }
+
+    order.forEach((part) => {
+      const input = inputs[part];
+      if (!input) return;
+
+      input.addEventListener('focus', () => {
+        window.setTimeout(() => input.select(), 0);
+      });
+
+      input.addEventListener('input', () => {
+        let value = input.value.replace(/\D/g, '');
+        if (part === 'hours') {
+          value = value.slice(0, 6).replace(/^0+(?=\d)/, '');
+        } else {
+          value = value.slice(0, 2);
+        }
+        if (input.value !== value) input.value = value;
+
+        if (part !== 'hours' && value.length === 2) {
+          const number = Number(value);
+          if (number > 59) {
+            const parts = readParts();
+            parts[part] = number;
+            const total = secondsFromParts(parts.hours, parts.minutes, parts.seconds);
+            writeParts(partsFromSeconds(total), { padAll: true });
+            update();
+          } else {
+            update();
+          }
+          nextPart(part);
+        } else {
+          update();
+        }
+      });
+
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          event.preventDefault();
+          const direction = event.key === 'ArrowUp' ? 1 : -1;
+          const step = (event.shiftKey ? 10 : 1) * direction;
+          const total = clampTotal(totalSeconds() + step * unitSeconds[part]);
+          writeParts(partsFromSeconds(total), { padAll: false });
+          update();
+          window.setTimeout(() => input.select(), 0);
+          return;
+        }
+        if (event.key === ':' || event.key === '.' || event.key === ',') {
+          event.preventDefault();
+          nextPart(part);
+          return;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          nextPart(part);
+          return;
+        }
+        if (event.key === 'Backspace' && input.value === '') {
+          event.preventDefault();
+          prevPart(part);
+          return;
+        }
+        if (event.key.length === 1 && !/[0-9]/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          event.preventDefault();
+        }
+      });
+
+      input.addEventListener('blur', () => {
+        const total = totalSeconds();
+        writeParts(partsFromSeconds(total), { padAll: true });
+        update();
+      });
+
+      input.addEventListener('paste', (event) => {
+        const text = (event.clipboardData || window.clipboardData)?.getData('text') || '';
+        const parsed = parseTimeText(text);
+        if (parsed != null) {
+          event.preventDefault();
+          writeParts(partsFromSeconds(parsed), { padAll: true });
+          update();
+        }
+      });
+    });
+
+    if (options.chips !== false) {
+      $$('[data-add]', card).forEach((button) => {
+        button.addEventListener('click', () => {
+          const add = Number(button.dataset.add) || 0;
+          const total = clampTotal(totalSeconds() + add);
+          writeParts(partsFromSeconds(total), { padAll: true });
+          update();
+          flash(preview);
+        });
+      });
+    }
+
+    $$('[data-clear]', card).forEach((button) => {
+      button.addEventListener('click', () => {
+        writeParts({ hours: 0, minutes: 0, seconds: 0 }, { padAll: true });
+        update();
+      });
+    });
+
+    writeParts({ hours: 0, minutes: 0, seconds: 0 }, { padAll: true });
+    update();
+  }
+
+  function initSegmented(card) {
+    if (!card) return;
+    const input = $('[data-seg-input]', card);
+    const preview = $('[data-preview]', card);
+    const result = $('[data-result]', card);
+    if (!input) return;
+
+    let parts = { hours: 0, minutes: 0, seconds: 0 };
+    let active = 'hours';
+    let buffer = '';
+    let pointerDown = false;
+    const order = ['hours', 'minutes', 'seconds'];
+
+    function total() {
+      return secondsFromParts(parts.hours, parts.minutes, parts.seconds);
+    }
+    function hoursLength() {
+      return pad(parts.hours).length;
+    }
+    function valueString() {
+      return `${pad(parts.hours)}:${pad(parts.minutes)}:${pad(parts.seconds)}`;
+    }
+    function range() {
+      const hLen = hoursLength();
+      if (active === 'hours') return [0, hLen];
+      if (active === 'minutes') return [hLen + 1, hLen + 3];
+      return [hLen + 4, hLen + 6];
+    }
+    function selectActive() {
+      if (document.activeElement !== input) return;
+      const [start, end] = range();
+      try { input.setSelectionRange(start, end); } catch {}
+    }
+    function update() {
+      const value = total();
+      if (preview) preview.textContent = humanDuration(value);
+      setResult(result, value);
+    }
+    function render() {
+      input.value = valueString();
+      update();
+      if (document.activeElement === input) {
+        window.requestAnimationFrame(selectActive);
+      }
+    }
+    function setActive(next) {
+      active = next;
+      buffer = '';
+      selectActive();
+    }
+    function next() {
+      const index = order.indexOf(active);
+      if (index < order.length - 1) setActive(order[index + 1]);
+      else input.blur();
+    }
+    function prev() {
+      const index = order.indexOf(active);
+      if (index > 0) setActive(order[index - 1]);
+    }
+    function segmentFromCaret(position) {
+      const hLen = hoursLength();
+      if (position <= hLen) return 'hours';
+      if (position <= hLen + 3) return 'minutes';
+      return 'seconds';
+    }
+
+    input.addEventListener('mousedown', () => { pointerDown = true; });
+    input.addEventListener('focus', () => {
+      if (!pointerDown) setActive('hours');
+    });
+    input.addEventListener('click', () => {
+      const position = input.selectionStart ?? 0;
+      pointerDown = false;
+      setActive(segmentFromCaret(position));
+    });
+
+    input.addEventListener('keydown', (event) => {
+      if (/^\d$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        const maxLength = active === 'hours' ? 6 : 2;
+        buffer = (buffer + event.key).slice(-maxLength);
+        const number = Number(buffer);
+
+        if (active === 'hours') {
+          parts.hours = Math.min(999999, number);
+          render();
+          selectActive();
+          return;
+        }
+
+        if (buffer.length === 2) {
+          if (number > 59) {
+            const nextParts = { ...parts, [active]: number };
+            parts = partsFromSeconds(secondsFromParts(nextParts.hours, nextParts.minutes, nextParts.seconds));
+          } else {
+            parts[active] = number;
+          }
+          buffer = '';
+          render();
+          next();
+        } else {
+          parts[active] = number;
+          render();
+          selectActive();
+        }
+        return;
+      }
+
+      if (event.key === 'Backspace' || event.key === 'Delete') {
+        event.preventDefault();
+        if (buffer.length) {
+          buffer = buffer.slice(0, -1);
+          parts[active] = Number(buffer || 0);
+          render();
+          selectActive();
+        } else if (input.selectionStart !== input.selectionEnd) {
+          parts[active] = 0;
+          render();
+          selectActive();
+        } else if (event.key === 'Backspace') {
+          prev();
+        }
+        return;
+      }
+
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        buffer = '';
+        const direction = event.key === 'ArrowUp' ? 1 : -1;
+        const step = (event.shiftKey ? 10 : 1) * direction;
+        if (active === 'hours') parts.hours = Math.max(0, parts.hours + step);
+        else if (active === 'minutes') parts.minutes += step;
+        else parts.seconds += step;
+        parts = partsFromSeconds(secondsFromParts(parts.hours, parts.minutes, parts.seconds));
+        render();
+        selectActive();
+        return;
+      }
+
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        buffer = '';
+        if (event.key === 'ArrowLeft') prev();
+        else next();
+        return;
+      }
+
+      if (event.key === ':' || event.key === '.' || event.key === ',') {
+        event.preventDefault();
+        buffer = '';
+        next();
+        return;
+      }
+
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        buffer = '';
+        next();
+        return;
+      }
+
+      if (event.key === 'Tab') return;
+      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+      }
+    });
+
+    input.addEventListener('blur', () => {
+      buffer = '';
+      parts = partsFromSeconds(secondsFromParts(parts.hours, parts.minutes, parts.seconds));
+      render();
+    });
+
+    $$('[data-add]', card).forEach((button) => {
+      button.addEventListener('click', () => {
+        const add = Number(button.dataset.add) || 0;
+        parts = partsFromSeconds(clampTotal(total() + add));
+        render();
+        flash(preview);
+      });
+    });
+
+    $$('[data-clear]', card).forEach((button) => {
+      button.addEventListener('click', () => {
+        parts = { hours: 0, minutes: 0, seconds: 0 };
+        render();
+      });
+    });
+
+    render();
+  }
+
+  function initStepper(card) {
+    if (!card) return;
+    const display = $('[data-stepper-display]', card);
+    const human = $('[data-stepper-human]', card);
+    const result = $('[data-result]', card);
+    let total = 0;
+
+    function update() {
+      total = clampTotal(total);
+      if (display) display.textContent = formatDuration(total);
+      if (human) human.textContent = humanDuration(total);
+      setResult(result, total);
+    }
+
+    $$('[data-step]', card).forEach((button) => {
+      button.addEventListener('click', () => {
+        total = clampTotal(total + (Number(button.dataset.step) || 0));
+        update();
+        flash(display);
+      });
+    });
+
+    const clear = $('[data-step-clear]', card);
+    if (clear) clear.addEventListener('click', () => {
+      total = 0;
+      update();
+    });
+
+    update();
+  }
+
+  function initSmart(card) {
+    if (!card) return;
+    const input = $('[data-smart-input]', card);
+    const preview = $('[data-preview]', card);
+    const result = $('[data-result]', card);
+    if (!input) return;
+
+    function update() {
+      const raw = input.value.trim();
+      if (!raw) {
+        input.classList.remove('is-invalid');
+        if (preview) {
+          preview.textContent = '—';
+          preview.classList.remove('is-error');
+        }
+        if (result) result.textContent = 'Введіть значення, наприклад 1:30 або 90 хв';
+        return;
+      }
+      const total = parseTimeText(raw);
+      if (total == null) {
+        input.classList.add('is-invalid');
+        if (preview) {
+          preview.textContent = 'Не розпізнано';
+          preview.classList.add('is-error');
+        }
+        if (result) result.textContent = 'Не розпізнано. Спробуйте 1:30, 90 хв або 1,5 год.';
+        return;
+      }
+      input.classList.remove('is-invalid');
+      if (preview) {
+        preview.textContent = `= ${humanDuration(total)}`;
+        preview.classList.remove('is-error');
+      }
+      setResult(result, total);
+    }
+
+    input.addEventListener('input', update);
+    input.addEventListener('focus', () => {
+      window.setTimeout(() => input.select(), 0);
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        input.blur();
+      }
+    });
+
+    $$('[data-example]', card).forEach((button) => {
+      button.addEventListener('click', () => {
+        input.value = button.dataset.example || '';
+        update();
+        input.focus();
+        window.setTimeout(() => input.select(), 0);
+      });
+    });
+
+    const clear = $('[data-smart-clear]', card);
+    if (clear) clear.addEventListener('click', () => {
+      input.value = '';
+      update();
+      input.focus();
+    });
+
+    update();
+  }
+
+  function initNativeSelect(card) {
+    if (!card) return;
+    const hours = $('[data-native="hours"]', card);
+    const minutes = $('[data-native="minutes"]', card);
+    if (!hours || !minutes) return;
+    for (let i = 0; i <= 99; i += 1) hours.add(new Option(pad(i), String(i)));
+    for (let i = 0; i <= 59; i += 1) minutes.add(new Option(pad(i), String(i)));
+    const result = $('[data-result]', card);
+    function update() {
+      setResult(result, secondsFromParts(Number(hours.value), Number(minutes.value), 0));
+    }
+    hours.addEventListener('change', update);
+    minutes.addEventListener('change', update);
+    update();
+  }
+
+  function initListSelect(card) {
+    if (!card) return;
+    const parts = ['hours', 'minutes'];
+    const limits = { hours: 99, minutes: 59 };
+    const state = { hours: 0, minutes: 0 };
+    const triggers = {};
+    const values = {};
+    const popovers = {};
+    const lists = {};
+    parts.forEach((part) => {
+      triggers[part] = $(`[data-list-trigger="${part}"]`, card);
+      values[part] = $(`[data-list-value="${part}"]`, card);
+      popovers[part] = $(`[data-list-popover="${part}"]`, card);
+      lists[part] = $(`[data-list="${part}"]`, card);
+    });
+    const result = $('[data-result]', card);
+
+    function sync() {
+      parts.forEach((part) => {
+        if (values[part]) values[part].textContent = pad(state[part]);
+        if (lists[part]) {
+          $$('.pop-item', lists[part]).forEach((item) => {
+            const active = Number(item.dataset.value) === state[part];
+            item.classList.toggle('is-active', active);
+            item.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+        }
+      });
+      setResult(result, secondsFromParts(state.hours, state.minutes, 0));
+    }
+
+    function closeAll() {
+      parts.forEach((part) => {
+        if (popovers[part]) popovers[part].hidden = true;
+        if (triggers[part]) triggers[part].setAttribute('aria-expanded', 'false');
+      });
+    }
+
+    function open(part) {
+      closeAll();
+      const popover = popovers[part];
+      if (!popover) return;
+      popover.hidden = false;
+      triggers[part]?.setAttribute('aria-expanded', 'true');
+      const list = lists[part];
+      const active = list?.querySelector('.pop-item.is-active');
+      if (list && active) {
+        list.scrollTop = Math.max(0, active.offsetTop - list.clientHeight / 2 + active.offsetHeight / 2);
+      }
+    }
+
+    parts.forEach((part) => {
+      const list = lists[part];
+      if (!list) return;
+      for (let i = 0; i <= limits[part]; i += 1) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'pop-item';
+        item.dataset.value = String(i);
+        item.textContent = pad(i);
+        item.setAttribute('role', 'option');
+        item.addEventListener('click', () => {
+          state[part] = i;
+          sync();
+          closeAll();
+        });
+        list.appendChild(item);
+      }
+      triggers[part]?.addEventListener('click', () => {
+        if (popovers[part]?.hidden) open(part);
+        else closeAll();
+      });
+    });
+
+    $$('[data-list-close]', card).forEach((button) => button.addEventListener('click', closeAll));
+    document.addEventListener('click', (event) => {
+      if (!card.contains(event.target)) closeAll();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeAll();
+    });
+
+    sync();
+  }
+
+  function initGridSelect(card) {
+    if (!card) return;
+    const parts = ['hours', 'minutes'];
+    const limits = { hours: 47, minutes: 59 };
+    const state = { hours: 0, minutes: 0 };
+    const triggers = {};
+    const values = {};
+    const popovers = {};
+    const grids = {};
+    parts.forEach((part) => {
+      triggers[part] = $(`[data-grid-trigger="${part}"]`, card);
+      values[part] = $(`[data-grid-value="${part}"]`, card);
+      popovers[part] = $(`[data-grid-popover="${part}"]`, card);
+      grids[part] = $(`[data-grid="${part}"]`, card);
+    });
+    const result = $('[data-result]', card);
+
+    function sync() {
+      parts.forEach((part) => {
+        if (values[part]) values[part].textContent = pad(state[part]);
+        if (grids[part]) {
+          $$('.pop-cell', grids[part]).forEach((cell) => {
+            const active = Number(cell.dataset.value) === state[part];
+            cell.classList.toggle('is-active', active);
+            cell.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+        }
+      });
+      setResult(result, secondsFromParts(state.hours, state.minutes, 0));
+    }
+
+    function closeAll() {
+      parts.forEach((part) => {
+        if (popovers[part]) popovers[part].hidden = true;
+        if (triggers[part]) triggers[part].setAttribute('aria-expanded', 'false');
+      });
+    }
+
+    function open(part) {
+      closeAll();
+      const popover = popovers[part];
+      if (!popover) return;
+      popover.hidden = false;
+      triggers[part]?.setAttribute('aria-expanded', 'true');
+      const grid = grids[part];
+      const active = grid?.querySelector('.pop-cell.is-active');
+      if (grid && active) {
+        grid.scrollTop = Math.max(0, active.offsetTop - grid.clientHeight / 2 + active.offsetHeight / 2);
+      }
+    }
+
+    parts.forEach((part) => {
+      const grid = grids[part];
+      if (!grid) return;
+      for (let i = 0; i <= limits[part]; i += 1) {
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = 'pop-cell';
+        cell.dataset.value = String(i);
+        cell.textContent = pad(i);
+        cell.setAttribute('role', 'option');
+        cell.addEventListener('click', () => {
+          state[part] = i;
+          sync();
+          closeAll();
+        });
+        grid.appendChild(cell);
+      }
+      triggers[part]?.addEventListener('click', () => {
+        if (popovers[part]?.hidden) open(part);
+        else closeAll();
+      });
+    });
+
+    $$('[data-grid-close]', card).forEach((button) => button.addEventListener('click', closeAll));
+    document.addEventListener('click', (event) => {
+      if (!card.contains(event.target)) closeAll();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeAll();
+    });
+
+    sync();
+  }
+
+  function initDial(card) {
+    if (!card) return;
+    const svg = $('[data-dial-svg]', card);
+    const hits = $('[data-dial-hits]', card);
+    const popover = $('[data-dial-popover]', card);
+    const title = $('[data-dial-title]', card);
+    const back = $('[data-dial-back]', card);
+    const hourTrigger = $('[data-dial-open="hours"]', card);
+    const minuteTrigger = $('[data-dial-open="minutes"]', card);
+    const hourValue = $('[data-dial-hour]', card);
+    const minuteValue = $('[data-dial-minute]', card);
+    const result = $('[data-result]', card);
+    if (!svg || !popover) return;
+
+    let hours = 0;
+    let minutes = 0;
+    let mode = 'hours';
+
+    function close() {
+      popover.hidden = true;
+      hourTrigger?.setAttribute('aria-expanded', 'false');
+      minuteTrigger?.setAttribute('aria-expanded', 'false');
+    }
+
+    function sync() {
+      if (hourValue) hourValue.textContent = pad(hours);
+      if (minuteValue) minuteValue.textContent = pad(minutes);
+      if (title) title.textContent = mode === 'hours' ? 'Години' : 'Хвилини';
+      if (back) back.hidden = mode === 'hours';
+      if (!popover.hidden) {
+        hourTrigger?.setAttribute('aria-expanded', String(mode === 'hours'));
+        minuteTrigger?.setAttribute('aria-expanded', String(mode === 'minutes'));
+      }
+      setResult(result, secondsFromParts(hours, minutes, 0));
+    }
+
+    function render() {
+      const selected = mode === 'hours' ? hours : minutes;
+      let markup = '<circle cx="124" cy="124" r="112" fill="var(--surface-2)" stroke="var(--line)"></circle>';
+      if (mode === 'hours') {
+        for (let i = 0; i < 24; i += 1) {
+          const angle = ((i * 15 - 90) * Math.PI) / 180;
+          const x = (124 + 86 * Math.cos(angle)).toFixed(1);
+          const y = (124 + 86 * Math.sin(angle)).toFixed(1);
+          const isSelected = hours <= 23 && i === hours;
+          if (isSelected) {
+            markup += `<circle cx="${x}" cy="${y}" r="14" fill="var(--primary)"></circle><text x="${x}" y="${y}" style="fill:#fff">${pad(i)}</text>`;
+          } else {
+            markup += `<text x="${x}" y="${y}">${pad(i)}</text>`;
+          }
+        }
+      } else {
+        for (let i = 0; i < 60; i += 1) {
+          const angle = ((i * 6 - 90) * Math.PI) / 180;
+          const inner = i % 5 === 0 ? 94 : 98;
+          const x1 = (124 + inner * Math.cos(angle)).toFixed(1);
+          const y1 = (124 + inner * Math.sin(angle)).toFixed(1);
+          const x2 = (124 + 104 * Math.cos(angle)).toFixed(1);
+          const y2 = (124 + 104 * Math.sin(angle)).toFixed(1);
+          markup += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--line-strong)" stroke-width="${i % 5 === 0 ? 1.5 : 1}"></line>`;
+        }
+        for (let i = 0; i < 60; i += 5) {
+          const angle = ((i * 6 - 90) * Math.PI) / 180;
+          const x = (124 + 82 * Math.cos(angle)).toFixed(1);
+          const y = (124 + 82 * Math.sin(angle)).toFixed(1);
+          if (i === minutes) {
+            markup += `<circle cx="${x}" cy="${y}" r="13" fill="var(--primary)"></circle><text x="${x}" y="${y}" style="fill:#fff;font-size:11px">${pad(i)}</text>`;
+          } else {
+            markup += `<text x="${x}" y="${y}" style="font-size:11px">${pad(i)}</text>`;
+          }
+        }
+        if (minutes % 5 !== 0) {
+          const angle = ((minutes * 6 - 90) * Math.PI) / 180;
+          const x = (124 + 82 * Math.cos(angle)).toFixed(1);
+          const y = (124 + 82 * Math.sin(angle)).toFixed(1);
+          markup += `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--primary)"></circle>`;
+        }
+      }
+      markup += `<text x="124" y="112" style="font-size:30px;fill:var(--ink);font-weight:800">${pad(selected)}</text>`;
+      markup += `<text x="124" y="138" style="font-size:9px;fill:var(--muted);letter-spacing:.1em">${mode === 'hours' ? 'ГОДИНИ' : 'ХВИЛИНИ'}</text>`;
+      svg.innerHTML = markup;
+      if (hits) {
+        let hitMarkup = '';
+        if (mode === 'hours') {
+          for (let i = 0; i < 24; i += 1) {
+            const angle = ((i * 15 - 90) * Math.PI) / 180;
+            const left = (50 + (86 / 2.48) * Math.cos(angle)).toFixed(2);
+            const top = (50 + (86 / 2.48) * Math.sin(angle)).toFixed(2);
+            hitMarkup += `<button type="button" class="dial-hit" data-dial-value="${i}" style="left:${left}%;top:${top}%" aria-label="Година ${pad(i)}"></button>`;
+          }
+        } else {
+          for (let i = 0; i < 60; i += 5) {
+            const angle = ((i * 6 - 90) * Math.PI) / 180;
+            const left = (50 + (82 / 2.48) * Math.cos(angle)).toFixed(2);
+            const top = (50 + (82 / 2.48) * Math.sin(angle)).toFixed(2);
+            hitMarkup += `<button type="button" class="dial-hit" data-dial-value="${i}" style="left:${left}%;top:${top}%" aria-label="Хвилина ${pad(i)}"></button>`;
+          }
+        }
+        hits.innerHTML = hitMarkup;
+      }
+    }
+
+    function open(nextMode) {
+      mode = nextMode;
+      popover.hidden = false;
+      render();
+      sync();
+    }
+
+    svg.addEventListener('click', (event) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const scale = 248 / rect.width;
+      const x = (event.clientX - rect.left) * scale;
+      const y = (event.clientY - rect.top) * scale;
+      const dx = x - 124;
+      const dy = y - 124;
+      if (Math.hypot(dx, dy) < 34) return;
+      const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+      if (mode === 'hours') {
+        hours = Math.round(((deg + 90 + 360) % 360) / 15) % 24;
+        mode = 'minutes';
+        render();
+        sync();
+      } else {
+        minutes = Math.round(((deg + 90 + 360) % 360) / 6) % 60;
+        sync();
+        close();
+      }
+    });
+
+    hits?.addEventListener('click', (event) => {
+      const target = event.target.closest('[data-dial-value]');
+      if (!target) return;
+      event.stopPropagation();
+      const value = Number(target.dataset.dialValue);
+      if (mode === 'hours') {
+        hours = value;
+        mode = 'minutes';
+        render();
+        sync();
+      } else {
+        minutes = value;
+        sync();
+        close();
+      }
+    });
+
+    $$('[data-dial-add]', card).forEach((button) => {
+      button.addEventListener('click', () => {
+        hours = Math.min(999999, hours + Number(button.dataset.dialAdd || 0));
+        mode = 'hours';
+        render();
+        sync();
+      });
+    });
+
+    const clear = $('[data-dial-clear]', card);
+    if (clear) clear.addEventListener('click', () => {
+      hours = 0;
+      minutes = 0;
+      mode = 'hours';
+      render();
+      sync();
+    });
+
+    if (back) back.addEventListener('click', () => {
+      mode = 'hours';
+      render();
+      sync();
+    });
+
+    $('[data-dial-close]', card)?.addEventListener('click', close);
+    hourTrigger?.addEventListener('click', () => open('hours'));
+    minuteTrigger?.addEventListener('click', () => open('minutes'));
+    document.addEventListener('click', (event) => {
+      if (!card.contains(event.target)) close();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') close();
+    });
+
+    render();
+    sync();
+  }
+
+  function initWheel(card) {
+    if (!card) return;
+    const parts = ['hours', 'minutes', 'seconds'];
+    const limits = { hours: 99, minutes: 59, seconds: 59 };
+    const state = { hours: 0, minutes: 0, seconds: 0 };
+    const wheels = {
+      hours: $('[data-wheel="hours"]', card),
+      minutes: $('[data-wheel="minutes"]', card),
+      seconds: $('[data-wheel="seconds"]', card)
+    };
+    const cols = {
+      hours: $('[data-wheel-open="hours"]', card),
+      minutes: $('[data-wheel-open="minutes"]', card),
+      seconds: $('[data-wheel-open="seconds"]', card)
+    };
+    const result = $('[data-result]', card);
+    const popover = $('[data-wheel-popover]', card);
+    const gridTitle = $('[data-wheel-grid-title]', card);
+    const grids = {
+      hours: $('[data-wheel-grid="hours"]', card),
+      minutes: $('[data-wheel-grid="minutes"]', card),
+      seconds: $('[data-wheel-grid="seconds"]', card)
+    };
+    const ITEM = 30;
+
+    function syncGridSelection() {
+      parts.forEach((part) => {
+        const grid = grids[part];
+        if (!grid) return;
+        $$('.pop-cell', grid).forEach((cell) => {
+          const active = Number(cell.dataset.value) === state[part];
+          cell.classList.toggle('is-active', active);
+          cell.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+      });
+    }
+
+    function sync() {
+      parts.forEach((part) => {
+        const wheel = wheels[part];
+        if (!wheel) return;
+        $$('.wheel-item', wheel).forEach((item) => {
+          item.classList.toggle('is-active', Number(item.dataset.index) === state[part]);
+        });
+      });
+      syncGridSelection();
+      setResult(result, secondsFromParts(state.hours, state.minutes, state.seconds));
+    }
+
+    function centerActiveCell(part) {
+      const grid = grids[part];
+      if (!grid) return;
+      const active = grid.querySelector('.pop-cell.is-active');
+      if (!active) return;
+      const gridRect = grid.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      const offset = activeRect.top - gridRect.top;
+      grid.scrollTop = Math.max(0, grid.scrollTop + offset - (grid.clientHeight - activeRect.height) / 2);
+    }
+
+    function openGrid(part) {
+      if (!popover) return;
+      if (gridTitle) {
+        const label = part === 'hours' ? 'Години · 0–99' : part === 'minutes' ? 'Хвилини · 0–59' : 'Секунди · 0–59';
+        gridTitle.textContent = label;
+      }
+      parts.forEach((name) => {
+        if (grids[name]) grids[name].hidden = name !== part;
+        cols[name]?.setAttribute('aria-expanded', name === part ? 'true' : 'false');
+      });
+      popover.hidden = false;
+      centerActiveCell(part);
+    }
+
+    function closeGrid() {
+      if (!popover) return;
+      popover.hidden = true;
+      parts.forEach((name) => cols[name]?.setAttribute('aria-expanded', 'false'));
+    }
+
+    parts.forEach((part) => {
+      const grid = grids[part];
+      if (!grid) return;
+      for (let i = 0; i <= limits[part]; i += 1) {
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = 'pop-cell';
+        cell.dataset.value = String(i);
+        cell.textContent = pad(i);
+        cell.setAttribute('role', 'option');
+        cell.addEventListener('click', () => {
+          state[part] = i;
+          wheels[part]?.scrollTo({ top: (limits[part] + 1 + i) * ITEM });
+          sync();
+          closeGrid();
+        });
+        grid.appendChild(cell);
+      }
+    });
+
+    parts.forEach((part) => {
+      const wheel = wheels[part];
+      if (!wheel) return;
+      const count = limits[part] + 1;
+      const top = document.createElement('div');
+      top.className = 'wheel-spacer';
+      wheel.appendChild(top);
+      for (let cycle = 0; cycle < 3; cycle += 1) {
+        for (let i = 0; i < count; i += 1) {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'wheel-item';
+          item.dataset.index = String(i);
+          item.textContent = pad(i);
+          item.addEventListener('click', () => {
+            state[part] = i;
+            wheel.scrollTo({ top: (count + i) * ITEM });
+            sync();
+            openGrid(part);
+          });
+          wheel.appendChild(item);
+        }
+      }
+      const bottom = document.createElement('div');
+      bottom.className = 'wheel-spacer';
+      wheel.appendChild(bottom);
+
+      wheel.scrollTop = (count + state[part]) * ITEM;
+
+      let ticking = false;
+      wheel.addEventListener('scroll', () => {
+        if (ticking) return;
+        ticking = true;
+        window.requestAnimationFrame(() => {
+          ticking = false;
+          const raw = Math.round(wheel.scrollTop / ITEM);
+          const index = ((raw % count) + count) % count;
+          if (raw < count || raw >= count * 2) {
+            wheel.scrollTop = (count + index) * ITEM;
+          }
+          if (state[part] !== index) {
+            state[part] = index;
+            sync();
+          }
+        });
+      }, { passive: true });
+
+      let lastWheel = 0;
+      wheel.addEventListener('wheel', (event) => {
+        if (!event.deltaY) return;
+        event.preventDefault();
+        const now = performance.now();
+        if (now - lastWheel < 90) return;
+        lastWheel = now;
+        const step = event.deltaY > 0 ? 1 : -1;
+        const raw = Math.round(wheel.scrollTop / ITEM);
+        const target = raw + step;
+        wheel.scrollTo({ top: target * ITEM, behavior: 'auto' });
+        const index = ((target % count) + count) % count;
+        if (state[part] !== index) {
+          state[part] = index;
+          sync();
+        }
+      }, { passive: false });
+    });
+
+    $('[data-wheel-grid-close]', card)?.addEventListener('click', closeGrid);
+    document.addEventListener('click', (event) => {
+      if (!card.contains(event.target)) closeGrid();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') closeGrid();
+    });
+
+    sync();
+  }
+
+  function initSelection() {
+    const cards = $$('.card[data-variant]');
+    const choiceLabel = $('#choice-label');
+    const clearButton = $('#clear-choice');
+    const copyButton = $('#copy-choice');
+    let selected = null;
+
+    function choiceText(id) {
+      const card = $(`.card[data-variant="${id}"]`);
+      const number = card?.querySelector('.num')?.textContent?.trim() || '';
+      const name = VARIANT_NAMES[id] || id;
+      return number ? `${number}. ${name}` : name;
+    }
+
+    function applyChoice(id, { save = true } = {}) {
+      selected = id && VARIANT_NAMES[id] ? id : null;
+      cards.forEach((card) => {
+        const isSelected = card.dataset.variant === selected;
+        card.classList.toggle('is-selected', isSelected);
+        const button = $('[data-choose]', card);
+        if (button) button.textContent = isSelected ? 'Обрано ✓' : 'Обрати';
+      });
+      if (selected) {
+        if (choiceLabel) choiceLabel.textContent = choiceText(selected);
+        if (clearButton) clearButton.hidden = false;
+        if (copyButton) copyButton.hidden = false;
+        if (save) storageSet(STORAGE_KEY, selected);
+      } else {
+        if (choiceLabel) choiceLabel.textContent = 'ще не обрано';
+        if (clearButton) clearButton.hidden = true;
+        if (copyButton) copyButton.hidden = true;
+        if (save) storageRemove(STORAGE_KEY);
+      }
+    }
+
+    cards.forEach((card) => {
+      const button = $('[data-choose]', card);
+      if (!button) return;
+      button.addEventListener('click', () => {
+        const id = card.dataset.variant;
+        applyChoice(id);
+        toast(`Обрано: ${choiceText(id)}`);
+      });
+    });
+
+    if (clearButton) clearButton.addEventListener('click', () => {
+      applyChoice(null);
+      toast('Вибір скинуто');
+    });
+
+    if (copyButton) copyButton.addEventListener('click', async () => {
+      if (!selected) return;
+      const text = choiceText(selected);
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          throw new Error('no clipboard');
+        }
+        toast(`Скопійовано: ${text}`);
+      } catch {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        try {
+          document.execCommand('copy');
+          toast(`Скопійовано: ${text}`);
+        } catch {
+          toast('Не вдалося скопіювати. Скажіть назву в чаті.');
+        }
+        area.remove();
+      }
+    });
+
+    const saved = storageGet(STORAGE_KEY);
+    if (saved && VARIANT_NAMES[saved]) applyChoice(saved, { save: false });
+  }
+
+  initBaseline($('[data-variant="current"]'));
+  initThreeField($('[data-variant="B"]'), { chips: true });
+  initThreeField($('[data-variant="C"]'), { chips: false });
+  initSegmented($('[data-variant="A"]'));
+  initStepper($('[data-variant="E"]'));
+  initSmart($('[data-variant="D"]'));
+  initNativeSelect($('[data-variant="native"]'));
+  initListSelect($('[data-variant="list"]'));
+  initGridSelect($('[data-variant="grid"]'));
+  initDial($('[data-variant="dial"]'));
+  initWheel($('[data-variant="wheel"]'));
+  initSelection();
+})();
+</script>
+</body>
+</html>
