@@ -13,8 +13,10 @@ import {
 import {
   clearDatabase,
   deleteDatabaseCompletely,
+  getStorageStatus,
   readEverything,
   replaceStores,
+  requestPersistentStorage,
   setMetaValue,
   ensureDefaults
 } from './db.js';
@@ -653,7 +655,160 @@ function updateBackupControls() {
   }
 }
 
-export function renderBackup(container) {
+const DATA_SECTIONS = [
+  {
+    id: 'storage',
+    label: 'Сховище',
+    icon: 'save',
+    subtitle: 'Стан локальної бази IndexedDB, постійного сховища та очищення даних браузера.'
+  },
+  {
+    id: 'backup',
+    label: 'Резервні копії',
+    icon: 'backup',
+    subtitle: 'JSON-файл може містити як усю базу, так і лише вибрані розділи. Дані обробляються локально у браузері.'
+  }
+];
+
+function renderStoragePane(pane) {
+  pane.innerHTML = `
+    <section class="card settings-card">
+      <div class="settings-section-head">
+        <div>
+          <h2>Локальне сховище</h2>
+          <p>Журнал зберігається в IndexedDB цього браузера. Дані не надсилаються в інтернет.</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-small" id="storage-refresh">Оновити</button>
+      </div>
+      <div id="storage-content"><div class="empty-inline">Перевірка сховища…</div></div>
+    </section>
+  `;
+  document.getElementById('storage-refresh').addEventListener('click', () => loadStorageContent());
+  loadStorageContent();
+}
+
+async function loadStorageContent() {
+  const content = document.getElementById('storage-content');
+  if (!content) return;
+  content.innerHTML = '<div class="empty-inline">Перевірка сховища…</div>';
+  const status = await getStorageStatus();
+  const usagePercent =
+    status.quota && status.usage !== null ? Math.min(100, (status.usage / status.quota) * 100) : null;
+  const lastBackup = state.meta.lastBackupAt;
+  const days = daysSince(lastBackup);
+  const backupTone = !lastBackup || (days !== null && days >= BACKUP_REMINDER_DAYS) ? 'warning' : 'success';
+  const standalone =
+    window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
+  const swActive = Boolean(navigator.serviceWorker?.controller);
+
+  content.innerHTML = `
+    <div class="storage-grid">
+      <div class="storage-card">
+        <div class="storage-card-head">${icon('backup')}<span>IndexedDB</span></div>
+        <strong class="storage-value ${status.supported ? 'text-success' : 'text-error'}">${status.supported ? 'Працює' : 'Недоступно'}</strong>
+        <span class="field-hint">Схема бази: версія ${DB_VERSION}</span>
+      </div>
+      <div class="storage-card">
+        <div class="storage-card-head">${icon('save')}<span>Постійне сховище</span></div>
+        <strong class="storage-value ${status.persisted ? 'text-success' : 'text-warning'}">${
+          status.persisted ? 'Надано' : status.persistSupported ? 'Не надано' : 'Не підтримується'
+        }</strong>
+        <span class="field-hint">${
+          status.persisted
+            ? 'Браузер не повинен автоматично очищати дані.'
+            : 'Без постійного сховища браузер може очистити дані при нестачі місця.'
+        }</span>
+        ${
+          !status.persisted && status.persistSupported
+            ? '<button type="button" class="btn btn-secondary btn-small" id="request-persist">Запросити постійне збереження</button>'
+            : ''
+        }
+      </div>
+      <div class="storage-card">
+        <div class="storage-card-head">${icon('journal')}<span>Використано місця</span></div>
+        <strong class="storage-value">${status.usage !== null ? formatBytes(status.usage) : '—'}</strong>
+        <span class="field-hint">${
+          status.quota !== null ? `з ${formatBytes(status.quota)} доступних` : 'Браузер не повідомляє обсяг'
+        }</span>
+        ${
+          usagePercent !== null
+            ? `<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${usagePercent.toFixed(1)}">
+                 <span style="width:${usagePercent.toFixed(2)}%"></span>
+               </div>`
+            : ''
+        }
+      </div>
+      <div class="storage-card">
+        <div class="storage-card-head">${icon('backup')}<span>Резервна копія</span></div>
+        <strong class="storage-value text-${backupTone}">${lastBackup ? escapeHtml(formatDateTime(lastBackup)) : 'Ще не створювалася'}</strong>
+        <span class="field-hint">${
+          lastBackup
+            ? `${days !== null ? `${formatNumber(days)} ${pluralize(days, 'день', 'дні', 'днів')} тому` : ''}`
+            : 'Створіть першу копію, щоб захистити дані.'
+        }</span>
+        <a class="link-small" href="#/data/backup">Перейти до резервного копіювання →</a>
+      </div>
+    </div>
+
+    <div class="storage-meta">
+      <span><strong>Версія програми:</strong> ${escapeHtml(APP_VERSION)}</span>
+      <span><strong>Режим:</strong> ${standalone ? 'встановлений PWA' : 'вкладка браузера'}</span>
+      <span><strong>Офлайн-кеш:</strong> ${swActive ? 'активний' : 'ще не активний'}</span>
+    </div>
+
+    <div class="alert alert-warning">
+      ${icon('alert')}
+      <div><strong>Не очищайте дані сайту в браузері.</strong> Команда «Очистити дані сайтів» у Chrome або Edge видалить локальну базу журналу. Для відновлення знадобиться резервна копія.</div>
+    </div>
+
+    <div class="storage-danger-row">
+      <div>
+        <strong>Очищення бази даних</strong>
+        <p class="field-hint">Видаляє всі записи, довідники, шаблони та налаштування лише для адреси <code>${escapeHtml(location.origin || location.href)}</code> (база <code>${escapeHtml(DB_NAME)}</code>).</p>
+      </div>
+      <button type="button" class="btn btn-danger" id="storage-clear-db">${icon('trash')} Очистити базу даних</button>
+    </div>
+
+    <div class="storage-danger-row">
+      <div>
+        <strong>Очистити дані браузера для цієї сторінки</strong>
+        <p class="field-hint">Повністю обнуляє сховище для адреси <code>${escapeHtml(location.origin || location.href)}</code> (IndexedDB, localStorage, кеш PWA) і перезапускає програму, як при першому вході.</p>
+      </div>
+      <button type="button" class="btn btn-danger" id="storage-reset-browser">${icon('trash')} Очистити дані браузера</button>
+    </div>
+  `;
+
+  document.getElementById('storage-clear-db')?.addEventListener('click', (event) => {
+    confirmAndClearDatabase({
+      button: event.currentTarget,
+      onCleared: () => loadStorageContent()
+    });
+  });
+
+  document.getElementById('storage-reset-browser')?.addEventListener('click', (event) => {
+    confirmAndResetBrowserData({
+      button: event.currentTarget
+    });
+  });
+
+  document.getElementById('request-persist')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    setBusy(button, true, 'Запит…');
+    const result = await requestPersistentStorage();
+    setBusy(button, false);
+    if (result.persisted) {
+      toast('Постійне сховище надано. Браузер не повинен очищати дані автоматично.', 'success');
+    } else if (!result.supported) {
+      toast('Цей браузер не підтримує постійне сховище.', 'warning');
+    } else {
+      toast('Браузер не надав постійне сховище. Робіть резервні копії.', 'warning');
+    }
+    window.dispatchEvent(new CustomEvent('workjournal:storage-changed'));
+    loadStorageContent();
+  });
+}
+
+function renderBackupPane(container) {
   pendingRestore = null;
   restoreSelection = new Set();
   const status = backupStatus();
@@ -663,15 +818,6 @@ export function renderBackup(container) {
   const allSelected = backupSelection.size === BACKUP_SECTIONS.length;
 
   container.innerHTML = `
-    <div class="page-head">
-      <div>
-        <div class="eyebrow">Захист даних</div>
-        <h1>Резервне копіювання</h1>
-        <p class="page-subtitle">JSON-файл може містити як усю базу, так і лише вибрані розділи. Дані обробляються локально у браузері.</p>
-      </div>
-      <a class="btn btn-secondary" href="#/settings/storage">${icon('settings')} Стан сховища</a>
-    </div>
-
     <section class="card backup-status-card tone-${status.tone}">
       <div class="backup-status-icon">${icon(status.tone === 'success' ? 'save' : 'alert')}</div>
       <div class="backup-status-body">
@@ -761,7 +907,7 @@ export function renderBackup(container) {
     setBusy(button, true, 'Створення…');
     try {
       await createBackup({ full: false, sections: backupSelection });
-      renderBackup(container);
+      renderBackupPane(container);
     } catch (error) {
       toast(error.message || 'Не вдалося створити резервну копію.', 'error');
     } finally {
@@ -797,4 +943,37 @@ export function renderBackup(container) {
     fileInput.value = '';
     if (file) handleFile(file, container);
   });
+}
+
+export function renderDataSection(container, section = 'storage') {
+  const activeSection = DATA_SECTIONS.find((item) => item.id === section) || DATA_SECTIONS[0];
+  const nav = DATA_SECTIONS.map(
+    (item) => `
+      <a class="settings-nav-link${item.id === activeSection.id ? ' is-active' : ''}" href="#/data/${item.id}">
+        ${icon(item.icon)}<span>${escapeHtml(item.label)}</span>
+      </a>`
+  ).join('');
+
+  container.innerHTML = `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">Керування даними</div>
+        <h1>${escapeHtml(activeSection.label)}</h1>
+        <p class="page-subtitle">${escapeHtml(activeSection.subtitle)}</p>
+      </div>
+    </div>
+    <div class="settings-layout">
+      <nav class="settings-nav" aria-label="Розділи керування даними">${nav}</nav>
+      <div class="settings-pane" id="data-pane"></div>
+    </div>
+  `;
+
+  const pane = document.getElementById('data-pane');
+  if (!pane) return;
+  if (activeSection.id === 'backup') renderBackupPane(pane);
+  else renderStoragePane(pane);
+}
+
+export function renderBackup(container) {
+  renderDataSection(container, 'backup');
 }

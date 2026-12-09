@@ -224,7 +224,6 @@ export function renderJournal(container) {
         <h1>Журнал записів</h1>
         <p class="page-subtitle">Фільтруйте за датою, обладнанням або інвентарним номером. Нумерація всередині кожного дня послідовна.</p>
       </div>
-      <a class="btn btn-primary" href="#/new">${icon('plus')} Новий запис</a>
     </div>
 
     <section class="card filter-card">

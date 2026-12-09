@@ -197,7 +197,6 @@ export function renderExport(container) {
         <h1>Експорт в Excel</h1>
         <p class="page-subtitle">Один натиск — і готова таблиця в буфері обміну. Порядок 14 колонок завжди однаковий.</p>
       </div>
-      <a class="btn btn-secondary" href="#/journal">${icon('list')} До журналу</a>
     </div>
 
     <section class="card export-controls">
@@ -247,7 +246,7 @@ export function renderExport(container) {
             <li>Виділіть клітинку або діапазон, який уже має потрібне оформлення.</li>
             <li>Натисніть <strong>Ctrl+C</strong>.</li>
             <li>Виділіть діапазон, куди потрібно перенести оформлення.</li>
-            <li>На вкладці <strong>Home</strong> виберіть <strong>Paste → Paste Formatting</strong>.</li>
+            <li>На вкладці <strong>Home</strong> виберіть <strong>Paste → Formatting only</strong>.</li>
           </ol>
           <p class="export-guide-note"><strong>Важливо:</strong> так перенесуться колір заливки, колір і тип шрифту, межі, вирівнювання, числовий формат (дата, валюта, відсотки тощо) та інші параметри форматування. Якщо перенести оформлення на порожні рядки до <strong>Ctrl+V</strong>, підхопляться також формати <strong>Text</strong> і <strong>[h]:mm:ss</strong>.</p>
         </div>

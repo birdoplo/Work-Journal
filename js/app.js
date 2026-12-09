@@ -18,7 +18,7 @@ import { renderEntryForm, disposeEntryForm, isEntryFormDirty } from './form.js';
 import { renderJournal } from './journal.js';
 import { renderExport } from './export.js';
 import { renderSettings } from './settings.js';
-import { renderBackup } from './backup.js';
+import { renderDataSection } from './backup.js';
 import {
   alertDialog,
   confirmDialog,
@@ -47,8 +47,8 @@ const ROUTE_META = {
   new: { eyebrow: 'Щоденний журнал', title: 'Новий запис', nav: 'new' },
   journal: { eyebrow: 'Усі записи', title: 'Журнал', nav: 'journal' },
   export: { eyebrow: 'Microsoft Excel 365', title: 'Експорт', nav: 'export' },
-  backup: { eyebrow: 'Захист даних', title: 'Резервні копії', nav: 'backup' },
-  settings: { eyebrow: 'Налаштування', title: 'Довідники', nav: 'settings' },
+  settings: { eyebrow: 'Довідники та форма', title: 'Довідники', nav: 'settings' },
+  data: { eyebrow: 'Система і дані', title: 'Керування даними', nav: 'data' },
   edit: { eyebrow: 'Редагування', title: 'Запис журналу', nav: 'journal' },
   copy: { eyebrow: 'Дублювання', title: 'Копія запису', nav: 'journal' }
 };
@@ -67,17 +67,16 @@ function navHtml(active) {
       ${icon('excel')}<span>Експорт в Excel</span>
     </a>
     <a class="nav-link${active === 'settings' ? ' is-active' : ''}" href="#/settings/columns" data-nav="settings">
-      ${icon('settings')}<span>Довідники</span>
-    </a>
-    <a class="nav-link${active === 'backup' ? ' is-active' : ''}" href="#/backup" data-nav="backup">
-      ${icon('backup')}<span>Резервні копії</span>
+      ${icon('dictionaries')}<span>Довідники</span>
     </a>
   `;
 }
 
 function refreshSidebar() {
+  const activeNav = currentRoute?.nav || 'new';
   const nav = document.getElementById('side-nav');
-  if (nav) nav.innerHTML = navHtml(currentRoute?.nav || 'new');
+  if (nav) nav.innerHTML = navHtml(activeNav);
+  document.getElementById('sidebar-data-link')?.classList.toggle('is-active', activeNav === 'data');
 }
 
 const SIDEBAR_STORAGE_KEY = 'workjournal:sidebar-collapsed';
@@ -123,6 +122,14 @@ function buildShell() {
         <div class="sidebar-spacer"></div>
         <div class="sidebar-foot">
           <span class="version">v${escapeHtml(APP_VERSION)}</span>
+          <a
+            class="sidebar-gear"
+            id="sidebar-data-link"
+            href="#/data/storage"
+            data-nav="data"
+            title="Керування даними: сховище та резервні копії"
+            aria-label="Керування даними: сховище та резервні копії"
+          >${icon('settings')}</a>
         </div>
       </aside>
 
@@ -240,6 +247,9 @@ function parseRoute() {
   const name = parts[0] || 'new';
 
   if (name === 'settings') {
+    if (parts[1] === 'storage') {
+      return { name: 'data', section: 'storage', nav: 'data', canonicalHash: '#/data/storage' };
+    }
     return {
       name: 'settings',
       section: parts[1] || 'columns',
@@ -247,10 +257,22 @@ function parseRoute() {
       nav: 'settings'
     };
   }
+  if (name === 'backup') {
+    return { name: 'data', section: 'backup', nav: 'data', canonicalHash: '#/data/backup' };
+  }
+  if (name === 'data') {
+    const section = parts[1] === 'backup' ? 'backup' : 'storage';
+    return {
+      name: 'data',
+      section,
+      nav: 'data',
+      canonicalHash: parts[1] === section ? '' : `#/data/${section}`
+    };
+  }
   if (name === 'edit' || name === 'copy') {
     return { name, id: parts[1] || '', nav: 'journal' };
   }
-  if (name === 'journal' || name === 'export' || name === 'backup' || name === 'new') {
+  if (name === 'journal' || name === 'export' || name === 'new') {
     return { name, nav: name };
   }
   return { name: 'new', nav: 'new' };
@@ -263,7 +285,7 @@ function setTopbar(routeInfo) {
   if (eyebrow) eyebrow.textContent = meta.eyebrow;
   if (title) title.textContent = meta.title;
   document.title = `${meta.title} — Work Journal`;
-  document.querySelectorAll('.nav-link[data-nav]').forEach((link) => {
+  document.querySelectorAll('[data-nav]').forEach((link) => {
     link.classList.toggle('is-active', link.dataset.nav === meta.nav);
   });
 }
@@ -272,7 +294,7 @@ function renderBanners() {
   const box = document.getElementById('global-banners');
   if (!box) return;
   const routeName = currentRoute?.name;
-  const hiddenHere = routeName === 'backup' || (routeName === 'settings' && currentRoute?.section === 'storage');
+  const hiddenHere = routeName === 'data';
   if (hiddenHere || !state.entries.length) {
     box.innerHTML = '';
     return;
@@ -301,7 +323,7 @@ function renderBanners() {
         <span>${escapeHtml(text)}</span>
       </div>
       <div class="reminder-actions">
-        <a class="btn btn-primary btn-small" href="#/backup">Створити копію</a>
+        <a class="btn btn-primary btn-small" href="#/data/backup">Створити копію</a>
         <button type="button" class="btn btn-ghost btn-small" id="backup-snooze">Пізніше</button>
       </div>
     </div>
@@ -334,23 +356,31 @@ function renderRouteError(main, error) {
 
 function route() {
   const routeInfo = parseRoute();
+  if (routeInfo.canonicalHash && location.hash !== routeInfo.canonicalHash) {
+    history.replaceState(null, '', routeInfo.canonicalHash);
+    lastHash = routeInfo.canonicalHash;
+  }
   currentRoute = routeInfo;
   closeMobileMenu();
   setTopbar(routeInfo);
 
   if (!['new', 'edit', 'copy'].includes(routeInfo.name)) disposeEntryForm();
 
+  refreshSidebar();
+  renderBanners();
+
   const main = document.getElementById('main');
   if (!main) return;
   main.innerHTML = '';
+  let resetScrollTop = true;
 
   try {
     if (routeInfo.name === 'journal') {
       renderJournal(main);
     } else if (routeInfo.name === 'export') {
       renderExport(main);
-    } else if (routeInfo.name === 'backup') {
-      renderBackup(main);
+    } else if (routeInfo.name === 'data') {
+      renderDataSection(main, routeInfo.section);
     } else if (routeInfo.name === 'settings') {
       renderSettings(main, routeInfo.section, routeInfo.sub);
     } else if (routeInfo.name === 'edit' || routeInfo.name === 'copy') {
@@ -365,15 +395,17 @@ function route() {
       renderEntryForm(main, { entry, copy: routeInfo.name === 'copy' });
     } else {
       renderEntryForm(main);
+      resetScrollTop = false;
     }
   } catch (error) {
     console.error('Work Journal: помилка відображення розділу.', error);
     renderRouteError(main, error);
+    resetScrollTop = true;
   }
 
-  refreshSidebar();
-  renderBanners();
-  window.scrollTo({ top: 0, behavior: 'auto' });
+  if (resetScrollTop) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
 }
 
 function setupRouting() {

@@ -905,6 +905,35 @@ export function disposeEntryForm() {
   openCustomDisclosures = new Set();
 }
 
+function scrollToServiceType(behavior = 'instant') {
+  const field =
+    document.getElementById('serviceType-input')?.closest('.field') ||
+    document.getElementById('serviceType-combo');
+  if (!field) return;
+
+  const topbar = document.querySelector('.topbar');
+  const topbarPosition = topbar ? getComputedStyle(topbar).position : '';
+  const stickyOffset =
+    topbar && (topbarPosition === 'sticky' || topbarPosition === 'fixed')
+      ? topbar.getBoundingClientRect().height
+      : 0;
+  const topGap = 12;
+  const targetTop = Math.max(
+    0,
+    Math.round(field.getBoundingClientRect().top + window.scrollY - stickyOffset - topGap)
+  );
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  window.scrollTo({
+    top: targetTop,
+    behavior: reducedMotion ? 'instant' : behavior
+  });
+}
+
+function focusServiceTypeInput() {
+  if (document.querySelector('dialog[open]')) return;
+  currentCombos.serviceTypes?.focus({ preventScroll: true, open: false });
+}
+
 export function renderEntryForm(container, options = {}) {
   disposeEntryForm();
   const editing = Boolean(options.entry && !options.copy);
@@ -920,7 +949,17 @@ export function renderEntryForm(container, options = {}) {
     setTimeout(() => {
       if (token !== savedMessageToken) return;
       lastSavedMessage = '';
-      document.getElementById('saved-banner')?.remove();
+      const banner = document.getElementById('saved-banner');
+      if (!banner) return;
+      const anchor = document.getElementById('serviceType-input');
+      const beforeTop = anchor ? anchor.getBoundingClientRect().top : null;
+      banner.remove();
+      if (anchor && beforeTop !== null) {
+        const delta = anchor.getBoundingClientRect().top - beforeTop;
+        if (Math.abs(delta) > 0.5) {
+          window.scrollBy({ top: delta, behavior: 'instant' });
+        }
+      }
     }, 10000);
   }
 
@@ -1067,11 +1106,21 @@ export function renderEntryForm(container, options = {}) {
 
   const shouldFocusServiceType = options.focusServiceType ?? (!editing && !copying);
   if (shouldFocusServiceType) {
-    requestAnimationFrame(() => {
-      if (!document.querySelector('dialog[open]')) {
-        currentCombos.serviceTypes?.focus({ preventScroll: true, open: false });
-      }
-    });
+    const scrollBehavior = options.scrollBehavior || 'instant';
+    if (scrollBehavior === 'smooth') {
+      requestAnimationFrame(() => {
+        if (!document.getElementById('serviceType-input')) return;
+        focusServiceTypeInput();
+        scrollToServiceType('smooth');
+      });
+    } else {
+      scrollToServiceType('instant');
+      requestAnimationFrame(() => {
+        if (!document.getElementById('serviceType-input')) return;
+        focusServiceTypeInput();
+        scrollToServiceType('instant');
+      });
+    }
   }
 }
 
@@ -1228,7 +1277,7 @@ function bindFormEvents(container, { editing, copying }) {
         });
         if (!confirmed) return;
       }
-      renderEntryForm(container, { focusServiceType: true });
+      renderEntryForm(container, { focusServiceType: true, scrollBehavior: 'smooth' });
       return;
     }
 
@@ -1496,7 +1545,8 @@ async function saveEntry(container, { editing, copying }) {
     toast(message, 'success');
     renderEntryForm(container, {
       savedMessage: message,
-      focusServiceType: true
+      focusServiceType: true,
+      scrollBehavior: 'smooth'
     });
   } catch (error) {
     showFormAlert(error.message || 'Не вдалося зберегти запис. Спробуйте ще раз.');
